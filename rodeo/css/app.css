@@ -124,6 +124,20 @@
 }
 .rodeo-header-user button:hover { color: #fff; }
 
+/* BIT-75 -- 14: "Cambiar contraseña" hereda el lenguaje visual de "Cerrar sesión"
+   (texto claro subrayado sobre el header oscuro). Antes era un <a> sin
+   estilo propio y el navegador le aplicaba el azul/violeta de enlace, de
+   bajo contraste sobre --dark-teal. */
+.rodeo-header-user .rodeo-header-user-link,
+.rodeo-header-user .rodeo-header-user-link:visited {
+  font-family: var(--font-body); font-size: 12px;
+  color: rgba(255,255,255,0.92); text-decoration: underline;
+  white-space: nowrap;
+}
+.rodeo-header-user .rodeo-header-user-link:hover { color: #fff; }
+.rodeo-header-user .rodeo-header-user-link:focus-visible,
+.rodeo-header-user button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 2px; }
+
 .rodeo-body-row { flex: 1; display: flex; overflow: hidden; }
 
 .rodeo-sidebar {
@@ -461,7 +475,9 @@
     padding-top: 8px;
     border-top: 1px solid rgba(255,255,255,0.15);
     justify-content: center;
+    flex-wrap: wrap;
   }
+  .rodeo-header-user .rodeo-header-user-link { display: inline-flex; align-items: center; min-height: 32px; }
 
   .rodeo-header-establecimiento {
     order: 5; flex: 1 1 100%;
