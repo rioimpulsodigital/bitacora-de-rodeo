@@ -43,6 +43,13 @@ UNION ALL SELECT 'P20 funciones de Papelera/borrado existentes: nombre:SECURITY 
        coalesce((SELECT string_agg(proname||':'||prosecdef||':'||md5(pg_get_functiondef(oid)), ' | ' ORDER BY proname) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('soft_delete_novedad','restore_novedad','hard_delete_novedad','listar_novedades_papelera')),'-')
 UNION ALL SELECT 'P21 policies y grants de novedades_adjuntos (informativo: la evidencia fotografica de Fallecimiento no forma parte de este paquete)', 'INFO',
        coalesce((SELECT count(*)::text||' policies' FROM pg_policies WHERE tablename='novedades_adjuntos'),'-')
+UNION ALL SELECT 'P22 CHECK de tipo: seis valores productivos acreditados, validado y definicion exacta normalizada',
+       CASE WHEN count(*)=1 AND min(regexp_replace(lower(pg_get_constraintdef(c.oid)), '::text|[[:space:]()]', '', 'g')) =
+         'checktipoisnullortipo=anyarray[''clima'',''infraestructura'',''movimiento'',''productivo'',''trabajo'',''otro'']'
+         THEN 'OK' ELSE 'STOP' END,
+       coalesce(string_agg(pg_get_constraintdef(c.oid), ' | '),'-')
+  FROM pg_constraint c WHERE c.conrelid='public.novedades_establecimiento'::regclass
+    AND c.conname='novedades_establecimiento_tipo_check' AND c.contype='c' AND c.convalidated
 UNION ALL SELECT 'P17 huella de definiciones de funciones public (md5; debe ser igual salvo las nuevas)', 'INFO',
        md5(string_agg(proname||md5(pg_get_functiondef(oid)), ';' ORDER BY proname, oid::text)) FROM pg_proc WHERE pronamespace='public'::regnamespace
 ORDER BY 1;

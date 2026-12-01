@@ -1,18 +1,20 @@
 # BIT-19 — Procedimiento de publicación: Novedades multi-Paciente (Robo y Fallecimiento)
 
-**Estado: PROPUESTA. NO AUTORIZADA. Producción no tocada; sin push, PR, merge ni despliegue.** La implementación y la prueba se hicieron solo en el Laboratorio local con datos ficticios. Versión 02: incorpora los requisitos aprobados de Fallecimiento (decisión de la titular, 01/12/2026). Este paquete agrupa todo lo que habría que autorizar después, en una única ventana.
+**Versión 03 — propuesta para revisión, SIN autorización productiva.** Producción no tocada por esta corrección; sin push, PR, merge ni despliegue. BIT-19 — 04 autorizó corregir localmente el paquete 02 y entregarlo. Este documento prepara una futura decisión agrupada; ninguna etapa P2–P6 queda autorizada por su existencia.
+
+**Diferencia material descubierta por Lucio — 03:** en Producción, `novedades_establecimiento_tipo_check` admite seis tipos (`clima`, `infraestructura`, `movimiento`, `productivo`, `trabajo`, `otro`) y NULL; el paquete 02 no lo modificaba. El informe registra los valores, pero no transcribe la salida literal de `pg_get_constraintdef`. La versión 03 compara el nombre, tipo, estado validado y una definición normalizada exacta antes de cambiarla. Si la representación real difiere, P22 da `STOP` y la migración aborta sin cambios: Lucio debe aportar la definición literal para cotejo antes de una ventana, sin relajar la compuerta por inferencia.
 
 ## 1. Contenido del paquete
 
 | Pieza | Archivo |
 |---|---|
-| Migración aditiva (2 columnas, 1 tabla, 4 policies, 7 funciones, 5 triggers) | `migration-BIT-19-novedades-multi-animal.sql` |
+| Migración aditiva (CHECK de seis a ocho tipos, 2 columnas, 1 tabla, 4 policies, 7 funciones, 5 triggers) | `migration-BIT-19-novedades-multi-animal.sql` |
 | Preflight y postflight (solo lectura) | `preflight-…sql`, `postflight-…sql` |
 | Reversión / contingencia con respaldo | `rollback-BIT-19-novedades-multi-animal.sql` |
 | Frontend | `services.js`, `form.js`, `list.js`, `detail.js`, `index.js`, `selector-pacientes.js`, `seleccion.js`, `rodeo/css/app.css` |
-| Diferencia contra la base | `BIT-19-02-diff-vs-main.patch` (base `main` `4a39a29`) |
+| Diferencia contra la base | `BIT-19-03-diff-vs-main.patch` (base `main` `4a39a29`, con binarios completos) |
 | Pruebas y evidencia | `rodeo/tests/bit-19/` (suite, resultados, capturas), `rodeo/tests/bit-19-seleccion.test.mjs` |
-| Verificación de integridad | `BIT-19-02-manifest.sha256.txt` |
+| Verificación de integridad | `BIT-19-03-package.sha256.txt` en la raíz del ZIP y `rodeo/tests/bit-19/BIT-19-manifest.sha256.txt` para las fuentes |
 
 ## 2. Diseño
 
@@ -26,6 +28,8 @@
 - **Lo que NO hace (derivado a BIT-38 y BIT-72 por decisión):** no cambia el estado operativo del animal (vivo/fallecido/robado), no descuenta el conteo del establecimiento ni genera informes formales. La relación canónica Novedad↔Paciente y la causa quedan disponibles como fuente para ambas tareas.
 - **Permisos sin ampliar:** el Asistente solo agrega (Novedad nueva con sus Pacientes y causas en la misma transacción); no edita ni borra lo persistido. Operador edita lo propio; profesional/administrador según la regla vigente. Cuentas inactivas y sin acceso quedan fuera por `tiene_acceso_establecimiento`.
 - **BIT-59:** la tabla puente da `SELECT, INSERT, DELETE` y `UPDATE(causa)` solo a `authenticated`; nada a `anon` ni `service_role`; el resto de las columnas del vínculo es inmutable.
+- **CHECK de tipo:** dentro de la misma transacción, y solo tras verificar el CHECK validado de seis tipos, se instala el CHECK validado de ocho que suma `robo` y `fallecimiento`, preservando `NULL` y los seis anteriores. P22 y Q12 muestran las definiciones efectivas.
+- **Sondeo del trigger:** `bit19_vinculo_validar` acredita JWT, establecimiento y derecho de escritura antes de bloquear Novedad o Paciente. Novedad ajena, borrada, de otro establecimiento o inexistente, y Paciente ajeno o inexistente reciben el mismo `42501` sin detalle de existencia. Las policies RLS siguen aplicándose a la escritura.
 
 ## 3. Compatibilidad verificada
 
@@ -40,27 +44,35 @@
 
 ## 4. Orden de publicación (única secuencia segura): SQL → recarga → frontend
 
-1. **P0 — paquete:** verificar `BIT-19-02-manifest.sha256.txt` (SHA-256 completo de cada archivo; LF).
-2. **P1 — preflight** (solo lectura, rol postgres, sin JWT): ninguna fila `STOP`. Guardar P8, P14, P16, P17 y P20. **Contrastar P20** con las definiciones asumidas de Papelera y **P19** (privilegios de tabla); si algo difiere, detenerse y escalar. P11/P4: si ya existiera alguna Novedad robo/fallecimiento, o las columnas nuevas, detenerse.
+1. **P0 — paquete:** verificar `BIT-19-03-package.sha256.txt` (ZIP) y `BIT-19-manifest.sha256.txt` (fuentes), SHA-256 completo de cada archivo y base `4a39a29`. Confirmar que el parche completo aplica sin errores sobre esa base. La rama literal `bit-75-usuarios-produccion` está excluida de Preview según comprobación directa de Lucio — 03, pero hay que confirmar la exclusión vigente y fast-forward seguro antes de cualquier push; sin esa prueba, `STOP`.
+2. **P1 — preflight** (solo lectura, rol postgres, sin JWT): ninguna fila `STOP`. **P22 es obligatorio**: comparar la salida literal de `pg_get_constraintdef` aportada por Lucio con la definición asumida de los seis valores y con el resultado de P22; si difiere, `STOP`, no ajustar SQL en la ventana. Guardar P8, P14, P16, P17, P20 y P22. Contrastar P20 con las funciones reales de Papelera ya revisadas por Lucio y P19 con privilegios vigentes. Si algo difiere, detenerse y escalar. P11/P4: si ya existiera una Novedad de tipo nuevo o las columnas nuevas, detenerse.
 3. **P2 — migración** (editor SQL, una transacción). Las compuertas internas abortan sin cambios si algo no coincide.
-4. **P3 — postflight:** Q1–Q7, Q3b, Q3c y Q11 `OK`; Q8 = P16, Q9 = P17, Q10 = P14 si no hubo escrituras entre medio.
-5. **P4 — recarga del esquema de la API** (Supabase lo hace tras el DDL; si no: `NOTIFY pgrst, 'reload schema';`).
-6. **P5 — frontend** (PR y merge a `main`; Cloudflare publica sin pasos manuales). **Nunca antes de P2.** Antes de publicar: **verificar y registrar la exclusión de Preview de la rama** (dictamen: no tratar el registro histórico como confirmación actual; si no se puede confirmar, STOP).
-7. **P6 — verificación en la interfaz** con una Novedad real o temporal (Robo y Fallecimiento con 2 Pacientes): requiere autorización propia; no forma parte del postflight.
+4. **P3 — postflight:** Q1–Q7, Q3b, Q3c, Q11 y **Q12** `OK`; Q8 = P16, Q9 = P17, Q10 = P14 si no hubo escrituras entre medio. Q12 debe mostrar el CHECK validado de ocho tipos.
+5. **P4 — recarga del esquema de la API** (`NOTIFY pgrst, 'reload schema'` si se requiere); **antes del frontend**, GET REST con JWT ADMINISTRADOR al embed histórico `animales(...)` y nuevo vínculo, comprobando HTTP 200 y ausencia de ambigüedad. Si falla, `STOP`.
+6. **P4b — roles:** comprobar identidad y vínculos elegibles antes de simular sesiones; distinguir negativos RLS de positivos no cubiertos por simulación. No presentar un rol bloqueado o una sesión simulada como PASS de uso real.
+7. **P5 — frontend** (PR y merge único a `main`, tras autorización posterior). Usar la rama literal excluida `bit-75-usuarios-produccion` solo si puede avanzarse por fast-forward desde `main` sin force push ni cambios ajenos. **Nunca antes de P2–P4.** No cambiar configuración Cloudflare.
+8. **P6 — verificación en interfaz** solo en establecimiento sintético identificado, con Robo/Fallecimiento de dos Pacientes y Papelera. Hard delete solo para fixtures nuevos y con autorización expresa; no P9 BIT-56 ni datos reales.
 
 ## 5. Contingencia segura ante escrituras multi-Paciente
 
 Hay que distinguir dos situaciones y **no hacer reversión destructiva por inferencia**:
 
 - **Falla el frontend nuevo (la base ya migrada):** revertir **solo el commit del frontend**. La base migrada es compatible con el frontend anterior, y las Novedades creadas con varios Pacientes siguen íntegras (los lectores anteriores ven el primer Paciente). No se toca la base.
-- **Se necesita revertir la base:** solo con instrucción expresa. Antes, **contar las escrituras nuevas** (Novedades con >1 Paciente, Robos, Fallecimientos, causas): `rollback-…sql` respalda **todo** en `bit19_respaldo_vinculos` y `bit19_respaldo_novedades` antes de eliminar nada y conserva las Novedades y `animal_id`; lo único que deja de existir en la base viva son los Pacientes adicionales y las causas, que la sección B restituye tras reaplicar. Los respaldos solo se eliminan con instrucción expresa. Si hay escrituras multi-Paciente, el ejecutor informa cantidad y decide con la titular antes de revertir: un Robo o Fallecimiento ya registrado con varios Pacientes no se «adelgaza» sin autorización.
-- **Corte inmediato de la función (reversible, sin tocar datos):** `REVOKE EXECUTE` de las dos RPC a `authenticated`; el frontend muestra el error de guardado y el resto del módulo sigue operando. Reponer con `GRANT EXECUTE`.
+- **Se necesita revertir la base:** solo con instrucción expresa y nueva comparación de catálogo/datos. El `rollback-…sql` versión 03 **aborta antes de cambiar nada** si hay cualquier Robo/Fallecimiento, vínculo múltiple, causa o clave de reintento. Conserva así el CHECK de ocho tipos y los datos nuevos. La reversión disponible en ese caso es **parcial: solo frontend**; una reducción de esquema exige otra decisión y plan específico que preserve hechos, vínculos y causas. No usar `NOT VALID` para aparentar la restitución del CHECK original. Si no existen datos nuevos, el rollback respalda vínculos y columnas, retira los objetos BIT-19 y restaura el CHECK validado de seis tipos, todo en una transacción; los respaldos se conservan hasta instrucción expresa.
+- **Corte reversible de escritura (solo si se autoriza por separado):** `REVOKE EXECUTE` de `crear_novedad_multi` y `actualizar_novedad_multi` **no basta**: persisten `INSERT/DELETE` directos en `novedades_animales`, `UPDATE(causa)` y escrituras directas de la cabecera histórica. Para cortar únicamente los vínculos nuevos se necesitarían además `REVOKE INSERT, DELETE ON public.novedades_animales FROM authenticated` y `REVOKE UPDATE (causa) ON public.novedades_animales FROM authenticated`, con reposición exacta mediante `GRANT INSERT, DELETE` y `GRANT UPDATE (causa)`. Esto interrumpe también escritores antiguos que disparan la sincronización del puente; por tanto no se ejecuta automáticamente. Un corte total de la cabecera requeriría revocar INSERT/UPDATE en `novedades_establecimiento`, afectaría Novedades previas y excede esta contingencia. Registrar ACL antes/después, confirmar ausencia de cambios concurrentes y obtener decisión específica sobre el impacto. `SELECT` de la puente permanece para lectura compatible.
 
 ## 6. Límites y decisiones abiertas
 
-- **Evidencia fotográfica de Fallecimiento (opcional, aprobada):** **no está implementada.** Requiere adjuntos (`novedades_adjuntos`, bucket y políticas de Storage), hoy anunciados como «próxima versión»; es una función aparte, con su propia superficie de seguridad (Storage y limpieza). No bloquea Robo ni Fallecimiento. Decisión para KLIAM y la titular: abrir tarea propia.
+- **Evidencia fotográfica del hecho:** **no está implementada** en BIT-19. La titular autorizó separarla en BIT-77, pendiente y sin autorización de ejecución; no bloquea Robo ni Fallecimiento. Las fotos identificativas existentes de Pacientes sí se usan en el selector.
 - **Estado operativo del animal y conteo por establecimiento** (observación de la titular: vivo/fallecido/robado): **BIT-38**; informes: **BIT-72**. No se tocaron.
-- **Concurrencia:** la idempotencia se probó en secuencia y con la sesión real; ante dos envíos simultáneos con la misma clave descansa en el índice único (`ON CONFLICT DO NOTHING`); no se estresó.
-- **Laboratorio ≠ Producción:** faltan en el Laboratorio `soft_delete_novedad`/`restore_novedad` (ver §3). Tipos de columna, privilegios y definiciones de Producción se comprueban en vivo en el preflight (P2, P9, P18–P20).
+- **Concurrencia:** se ensayaron dos sesiones simultáneas con la misma clave en `lab19`: quedó una Novedad y dos vínculos. También se ensayaron INSERT directo de vínculo y UPDATE legacy de cabecera simultáneos: el espejo siguió igual al primer vínculo y no hubo duplicados. Son pruebas focales en una base descartable, no una garantía de todas las intercalaciones productivas.
+- **Laboratorio ≠ Producción:** faltan en el Laboratorio `soft_delete_novedad`/`restore_novedad` (ver §3). Tipos de columna, privilegios y definiciones de Producción se comprueban en vivo en P1, incluido P22. El CHECK de seis tipos se reprodujo desde el relato de Lucio, no desde una copia literal de su resultado productivo.
 - **Una sola causa de texto libre**, sin catálogo ni diagnóstico, por decisión aprobada; no se normalizan ni se cruzan con informes.
 - Las fotos de la selección se firman por lote (las de las tarjetas visibles); no se guardan ni se cachean fuera de la sesión.
+
+## 7. Validación local de la versión 03
+
+- `run-t19.sh` sobre `lab19` descartable: 137/137 controles funcionales PASS, P22 `OK`, Q12 `OK`, guardas de CHECK distinto y JWT, rollback seguro con datos nuevos, rollback completo solo con datos históricos y reaplicación. El evaluador ahora cuenta como fallo cualquier resultado nulo.
+- `run-t19-concurrency.sh`: las dos pruebas concurrentes focales PASS. Evidencia en `resultados-sql-lab-03.txt` y `resultados-concurrency-lab-03.txt`.
+- Las pruebas de interfaz y lógica del paquete 02 permanecen como evidencia de frontend sin cambios en esta corrección; no se repitieron porque la versión 03 cambia SQL, compuertas, contingencia y pruebas SQL, no el frontend.
+- `git diff --check` sin errores. El parche binario de la entrega se verifica contra la base exacta antes de transferir.

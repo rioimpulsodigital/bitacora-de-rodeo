@@ -1,10 +1,10 @@
 -- BIT-19 — REVERSION de la migracion de Novedades multi-animal. PROPUESTA: NO AUTORIZADA en Produccion.
 -- Ejecutor: editor SQL sin JWT (rol postgres), UNA transaccion, solo con autorizacion expresa y separada.
 --
--- QUE HACE: guarda una COPIA de los vinculos (public.bit19_respaldo_vinculos) y elimina todo lo que agrego BIT-19
--- (triggers, funciones, policies, tabla puente, indice y columna client_request_id).
--- QUE CONSERVA: todas las Novedades, incluidas las de tipo robo/fallecimiento, y su columna animal_id (espejo del PRIMER
--- Paciente). Lo unico que deja de existir en la base viva son los Pacientes ADICIONALES al primero, que quedan en el respaldo.
+-- GUARDA: si existen Robo/Fallecimiento, vinculos multiples, causas o claves de reintento, ABORTA antes de mutar.
+-- En ese caso conservar el CHECK de ocho tipos, tabla puente y datos; la contingencia parcial es revertir solo frontend.
+-- QUE HACE solo sin datos nuevos: respalda los vinculos, elimina objetos BIT-19 y restituye CHECK validado de seis tipos.
+-- QUE CONSERVA: todas las Novedades historicas y su animal_id. Los respaldos quedan hasta instruccion expresa.
 -- ANTES DE EJECUTAR: la aplicacion nueva (formulario multi-Paciente) debe estar retirada o ser compatible; con la base
 -- revertida, la version anterior del frontend funciona sin cambios porque solo usa animal_id.
 -- REAPLICAR: volver a correr la migracion; el backfill recrea un vinculo por animal_id. Para recuperar los Pacientes
@@ -15,6 +15,12 @@ DO $g$ BEGIN
   IF current_user <> 'postgres' OR auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'BIT-19 rollback: ejecutar como postgres sin JWT'; END IF;
   IF to_regclass('public.novedades_animales') IS NULL THEN RAISE EXCEPTION 'BIT-19 rollback: no hay nada que revertir'; END IF;
   IF to_regclass('public.bit19_respaldo_vinculos') IS NOT NULL OR to_regclass('public.bit19_respaldo_novedades') IS NOT NULL THEN RAISE EXCEPTION 'BIT-19 rollback: ya existe el respaldo; revisarlo antes de repetir'; END IF;
+  IF EXISTS (SELECT 1 FROM public.novedades_establecimiento WHERE tipo IN ('robo','fallecimiento'))
+     OR EXISTS (SELECT 1 FROM public.novedades_animales GROUP BY novedad_id HAVING count(*) > 1)
+     OR EXISTS (SELECT 1 FROM public.novedades_establecimiento WHERE causa IS NOT NULL OR client_request_id IS NOT NULL)
+     OR EXISTS (SELECT 1 FROM public.novedades_animales WHERE causa IS NOT NULL) THEN
+    RAISE EXCEPTION 'BIT-19 rollback: datos nuevos presentes; conservar CHECK de ocho tipos y tabla puente, revertir solo frontend; otra decision requerida';
+  END IF;
 END $g$;
 
 CREATE TABLE public.bit19_respaldo_vinculos AS TABLE public.novedades_animales;
@@ -38,6 +44,20 @@ DROP FUNCTION public.bit19_exigir_pacientes_evento();
 DROP INDEX public.novedades_client_request_uk;
 ALTER TABLE public.novedades_establecimiento DROP COLUMN client_request_id;
 ALTER TABLE public.novedades_establecimiento DROP COLUMN causa;   -- (su CHECK se elimina con la columna)
+-- Solo se llega aqui si no hay eventos ni datos nuevos que requieran los ocho tipos.
+DO $c$
+BEGIN
+  IF (SELECT regexp_replace(lower(pg_get_constraintdef(c.oid)), '::text|[[:space:]()]', '', 'g')
+        FROM pg_constraint c WHERE c.conrelid='public.novedades_establecimiento'::regclass
+          AND c.conname='novedades_establecimiento_tipo_check' AND c.contype='c' AND c.convalidated)
+      IS DISTINCT FROM 'checktipoisnullortipo=anyarray[''clima'',''infraestructura'',''movimiento'',''productivo'',''trabajo'',''otro'',''robo'',''fallecimiento'']' THEN
+    RAISE EXCEPTION 'BIT-19 rollback: CHECK de ocho tipos distinto; conservar sin cambios';
+  END IF;
+END $c$;
+ALTER TABLE public.novedades_establecimiento DROP CONSTRAINT novedades_establecimiento_tipo_check;
+ALTER TABLE public.novedades_establecimiento ADD CONSTRAINT novedades_establecimiento_tipo_check
+  CHECK (tipo IS NULL OR tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,
+                                           'productivo'::text,'trabajo'::text,'otro'::text]));
 
 DO $v$ BEGIN
   IF to_regclass('public.novedades_animales') IS NOT NULL

@@ -1,6 +1,12 @@
 -- BIT-19 — Fixture SINTETICO previo a la migracion (estado "legacy"): Novedades con animal_id unico.
 \set ON_ERROR_STOP on
 SET client_min_messages = warning;
+-- Reproduce la restriccion productiva informada por Lucio (seis tipos y NULL).
+-- La base lab19 es descartable; este DDL nunca se ejecuta en la base principal.
+ALTER TABLE public.novedades_establecimiento DROP CONSTRAINT IF EXISTS novedades_establecimiento_tipo_check;
+ALTER TABLE public.novedades_establecimiento ADD CONSTRAINT novedades_establecimiento_tipo_check
+  CHECK (tipo IS NULL OR tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,
+                                           'productivo'::text,'trabajo'::text,'otro'::text]));
 -- Usuarios de auth ficticios (.invalid)
 INSERT INTO auth.users(id, email) SELECT u, 'u'||right(u::text,2)||'@lab.invalid' FROM (VALUES
  ('a0000000-0000-0000-0000-000000000001'::uuid),('a0000000-0000-0000-0000-000000000002'),('a0000000-0000-0000-0000-000000000003'),

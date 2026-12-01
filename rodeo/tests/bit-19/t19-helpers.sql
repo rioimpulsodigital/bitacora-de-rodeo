@@ -39,7 +39,7 @@ END $$;
 -- t: registra un caso. 'esperado' admite prefijo '~' = el obtenido debe EMPEZAR con ese texto.
 CREATE OR REPLACE FUNCTION t19.t(nombre text, obtenido text, esperado text) RETURNS void LANGUAGE sql AS $$
   INSERT INTO t19.res(nombre, ok, obtenido, esperado) VALUES (nombre,
-    CASE WHEN left(esperado,1)='~' THEN left(obtenido, length(esperado)-1) = substr(esperado,2) ELSE obtenido = esperado END,
+    coalesce(CASE WHEN left(esperado,1)='~' THEN left(obtenido, length(esperado)-1) = substr(esperado,2) ELSE obtenido = esperado END, false),
     obtenido, esperado);
 $$;
 -- ids de usuario

@@ -16,12 +16,14 @@
 --  * Fallecimiento (BIT-19-02, requisitos aprobados): Pacientes obligatorios (>=1), mismo establecimiento; fecha y descripcion
 --    obligatorias (campos existentes); `causa` opcional del hecho y `causa` opcional POR Paciente cuando difiere (sin diagnostico
 --    obligatorio); actor automatico (created_by). No cambia el estado operativo ni el conteo de animales (BIT-38/BIT-72).
---  * No modifica funciones ni policies existentes. Solo AGREGA: 2 columnas (novedades), 1 tabla, 4 policies, 7 funciones, 5 triggers.
+--  * Conserva funciones y policies existentes. Sustituye el CHECK de tipo validado (seis por ocho valores) y agrega
+--    2 columnas (novedades), 1 tabla, 4 policies, 7 funciones y 5 triggers.
 --  * Backfill: un vinculo por cada animal_id historico (activas y en Papelera), sin validar establecimiento.
 
 BEGIN;
 
 DO $g$
+DECLARE v_check text;
 BEGIN
   IF current_user <> 'postgres' OR auth.uid() IS NOT NULL THEN
     RAISE EXCEPTION 'BIT-19: ejecutar como postgres sin JWT';
@@ -53,7 +55,22 @@ BEGIN
         AND column_name IN ('id','establecimiento_id','fecha','hora','tipo','descripcion','precipitacion_mm','visita_id',
                             'animal_id','lote_id','created_by','created_at','updated_at','updated_by','deleted_at','deleted_by')) <> 16
   THEN RAISE EXCEPTION 'BIT-19: columnas de novedades_establecimiento distintas de las esperadas'; END IF;
+  SELECT regexp_replace(lower(pg_get_constraintdef(c.oid)), '::text|[[:space:]()]', '', 'g') INTO v_check
+    FROM pg_constraint c
+   WHERE c.conrelid = 'public.novedades_establecimiento'::regclass
+     AND c.conname = 'novedades_establecimiento_tipo_check' AND c.contype = 'c' AND c.convalidated;
+  IF v_check IS DISTINCT FROM
+     'checktipoisnullortipo=anyarray[''clima'',''infraestructura'',''movimiento'',''productivo'',''trabajo'',''otro'']' THEN
+    RAISE EXCEPTION 'BIT-19: definicion de novedades_establecimiento_tipo_check distinta de los seis tipos acreditados';
+  END IF;
 END $g$;
+
+-- La restriccion productiva de seis tipos se sustituye en la MISMA transaccion.
+ALTER TABLE public.novedades_establecimiento DROP CONSTRAINT novedades_establecimiento_tipo_check;
+ALTER TABLE public.novedades_establecimiento ADD CONSTRAINT novedades_establecimiento_tipo_check
+  CHECK (tipo IS NULL OR tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,
+                                           'productivo'::text,'trabajo'::text,'otro'::text,
+                                           'robo'::text,'fallecimiento'::text]));
 
 -- 1) Columna de idempotencia (aditiva, nullable). Una clave por autor.
 ALTER TABLE public.novedades_establecimiento ADD COLUMN client_request_id uuid;
@@ -90,11 +107,11 @@ SELECT n.id, n.animal_id, n.establecimiento_id, 1, n.created_by, coalesce(n.crea
  WHERE n.animal_id IS NOT NULL;
 
 -- 4) Funciones de trigger.
--- 4a) Validacion/normalizacion del vinculo (SECURITY DEFINER: lee y bloquea la Novedad y el Paciente sin depender de la
---     policy UPDATE; la AUTORIZACION la imponen las policies de la tabla puente, evaluadas despues de este trigger).
+-- 4a) Validacion/normalizacion del vinculo. La identidad y el establecimiento se acreditan
+--     ANTES de tomar bloqueos; referencias ajenas, inexistentes o borradas responden igual.
 CREATE FUNCTION public.bit19_vinculo_validar() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' AS $f$
-DECLARE v_est uuid; v_del timestamptz; v_est_animal uuid;
+DECLARE v_est uuid; v_actor uuid := auth.uid(); v_rol text := public.get_mi_rol();
 BEGIN
   IF TG_OP = 'UPDATE' THEN
     -- Los vinculos se agregan o se quitan; lo unico editable es la causa propia del Paciente.
@@ -105,18 +122,27 @@ BEGIN
     END IF;
     RETURN NEW;
   END IF;
-  SELECT n.establecimiento_id, n.deleted_at INTO v_est, v_del
-    FROM public.novedades_establecimiento n WHERE n.id = NEW.novedad_id FOR NO KEY UPDATE;
-  IF NOT FOUND OR v_del IS NOT NULL THEN
-    RAISE EXCEPTION 'Novedad inexistente o en la Papelera' USING ERRCODE = '22023';
+  IF v_actor IS NULL OR NEW.establecimiento_id IS NULL
+     OR NOT public.tiene_acceso_establecimiento(NEW.establecimiento_id) THEN
+    RAISE EXCEPTION 'Vinculo no autorizado o no disponible' USING ERRCODE = '42501';
   END IF;
-  SELECT a.establecimiento_actual_id INTO v_est_animal
-    FROM public.animales a WHERE a.id = NEW.animal_id FOR SHARE;
+  SELECT n.establecimiento_id INTO v_est
+    FROM public.novedades_establecimiento n
+   WHERE n.id = NEW.novedad_id AND n.establecimiento_id = NEW.establecimiento_id
+     AND n.deleted_at IS NULL
+     AND public.tiene_acceso_establecimiento(n.establecimiento_id)
+     AND (n.created_by = v_actor OR v_rol IN ('ADMINISTRADOR','PROFESIONAL'))
+     AND (v_rol <> 'ASISTENTE_VETERINARIO' OR (n.created_by = v_actor AND n.created_at = now()))
+   FOR NO KEY UPDATE;
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Paciente inexistente' USING ERRCODE = '23503';
+    RAISE EXCEPTION 'Vinculo no autorizado o no disponible' USING ERRCODE = '42501';
   END IF;
-  IF v_est_animal IS DISTINCT FROM v_est THEN
-    RAISE EXCEPTION 'El Paciente pertenece a otro establecimiento' USING ERRCODE = '23514';
+  PERFORM 1 FROM public.animales a
+   WHERE a.id = NEW.animal_id AND a.establecimiento_actual_id = v_est
+     AND public.tiene_acceso_establecimiento(a.establecimiento_actual_id)
+   FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Vinculo no autorizado o no disponible' USING ERRCODE = '42501';
   END IF;
   NEW.establecimiento_id := v_est;
   NEW.created_by := auth.uid();
