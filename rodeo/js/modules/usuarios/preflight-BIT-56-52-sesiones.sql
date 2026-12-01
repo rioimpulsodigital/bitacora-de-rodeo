@@ -1,0 +1,20 @@
+-- BIT-56-52 PREFLIGHT (solo lectura). Conforme = todas las filas 'OK'. Ejecutar con el MISMO rol con que se aplicara la migracion.
+SELECT 'BIT-75-01 aplicada (usuarios_auditoria y bit75_buscar_usuario existen)' AS chequeo, CASE WHEN to_regclass('public.usuarios_auditoria') IS NOT NULL AND to_regprocedure('public.bit75_buscar_usuario(text)') IS NOT NULL THEN 'OK' ELSE 'FALLA' END AS resultado
+UNION ALL SELECT 'funciones nuevas aun NO existen', CASE WHEN to_regprocedure('public.bit75_sesiones_estado(uuid)') IS NULL AND to_regprocedure('public.bit75_revocar_sesiones(uuid)') IS NULL THEN 'OK' ELSE 'FALLA' END
+UNION ALL SELECT 'usuarios_auditoria tiene creado_en/destino_id/accion/resultado/detalle', CASE WHEN (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='usuarios_auditoria' AND column_name IN ('creado_en','destino_id','accion','resultado','detalle')) = 5 THEN 'OK' ELSE 'FALLA' END
+UNION ALL SELECT 'auth.sessions tiene user_id/created_at/updated_at/refreshed_at', CASE WHEN (SELECT count(*) FROM information_schema.columns WHERE table_schema='auth' AND table_name='sessions' AND column_name IN ('user_id','created_at','updated_at','refreshed_at')) = 4 THEN 'OK' ELSE 'FALLA' END
+UNION ALL SELECT 'auth.refresh_tokens tiene user_id/session_id/created_at/updated_at', CASE WHEN (SELECT count(*) FROM information_schema.columns WHERE table_schema='auth' AND table_name='refresh_tokens' AND column_name IN ('user_id','session_id','created_at','updated_at')) = 4 THEN 'OK' ELSE 'FALLA' END
+UNION ALL SELECT 'FK refresh_tokens.session_id -> sessions ON DELETE CASCADE', CASE WHEN EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='auth.refresh_tokens'::regclass AND contype='f' AND confrelid='auth.sessions'::regclass AND confdeltype='c') THEN 'OK' ELSE 'FALLA' END
+UNION ALL SELECT 'el rol actual puede DELETE en auth.sessions y auth.refresh_tokens (compatibilidad de la manipulacion)', CASE WHEN has_table_privilege(current_user,'auth.sessions','DELETE') AND has_table_privilege(current_user,'auth.refresh_tokens','DELETE') THEN 'OK' ELSE 'FALLA' END
+UNION ALL SELECT 'el rol actual puede SELECT en auth.users/sessions/refresh_tokens', CASE WHEN has_table_privilege(current_user,'auth.users','SELECT') AND has_table_privilege(current_user,'auth.sessions','SELECT') AND has_table_privilege(current_user,'auth.refresh_tokens','SELECT') THEN 'OK' ELSE 'FALLA' END
+UNION ALL SELECT 'auth.users tiene banned_until/last_sign_in_at/deleted_at', CASE WHEN (SELECT count(*) FROM information_schema.columns WHERE table_schema='auth' AND table_name='users' AND column_name IN ('banned_until','last_sign_in_at','deleted_at')) = 3 THEN 'OK' ELSE 'FALLA' END
+UNION ALL SELECT 'service_role existe (receptor de EXECUTE)', CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN 'OK' ELSE 'FALLA' END
+UNION ALL SELECT 'sin triggers de usuario (no internos) en auth.sessions ni auth.refresh_tokens que puedan alterar el DELETE', CASE WHEN NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid IN ('auth.sessions'::regclass,'auth.refresh_tokens'::regclass) AND NOT tgisinternal) THEN 'OK' ELSE 'REVISAR' END;
+-- Informativo (no condiciona): propietarios y rol actual, para el contraste de compatibilidad con soporte/documentacion de Auth.
+SELECT current_user AS rol_actual,
+  (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid='auth.sessions'::regclass) AS propietario_auth_sessions,
+  (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid='auth.refresh_tokens'::regclass) AS propietario_auth_refresh_tokens,
+  (SELECT count(*) FROM pg_trigger WHERE tgrelid IN ('auth.sessions'::regclass,'auth.refresh_tokens'::regclass) AND NOT tgisinternal) AS triggers_no_internos;
+-- Informativo: recuentos que esta migracion NO debe alterar.
+SELECT (SELECT count(*) FROM public.perfiles) AS perfiles, (SELECT count(*) FROM public.establecimientos_usuarios) AS vinculos, (SELECT count(*) FROM auth.users) AS auth_users,
+  (SELECT count(*) FROM auth.sessions) AS sesiones, (SELECT count(*) FROM auth.refresh_tokens) AS tokens;
