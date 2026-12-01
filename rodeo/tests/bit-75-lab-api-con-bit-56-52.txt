@@ -1,0 +1,151 @@
+MODO: handler en proceso | sin SMTP
+PASS sesiones de Lab disponibles
+PASS 1.1 sin token -> 401
+PASS 1.2 token invalido -> 401
+PASS 1.3 anon key como token -> 401
+PASS 1.4 PROFESIONAL no puede listar -> 403
+PASS 1.5 PROFESIONAL no puede crear (autoescalamiento) -> 403
+PASS 1.4 OPERADOR_CAMPO no puede listar -> 403
+PASS 1.5 OPERADOR_CAMPO no puede crear (autoescalamiento) -> 403
+PASS 1.6 el intento denegado no creo cuenta
+PASS 1.7 ASISTENTE inactivo -> 403
+PASS 1.8 ADMINISTRADOR inactivo (JWT vigente) -> 403
+PASS 1.9 JWT sin perfil -> 403
+PASS 1.10 denegaciones auditadas
+PASS 1.11 accion desconocida -> 400
+PASS 1.12 JSON invalido -> 400
+PASS 1.13 cuerpo excesivo -> 413
+PASS 1.14 GET -> 405
+PASS 1.15 CORS no refleja origen ajeno
+PASS 1.16 CORS acepta origen propio
+PASS 2.1 ADMINISTRADOR lista usuarios
+PASS 2.2 el listado no expone campos sensibles
+PASS 2.3 estado INACTIVO visible
+PASS 2.4 estado SIN_PERFIL visible
+PASS 3.1 alta completa Auth+perfil+vinculo
+PASS 3.2 perfil con rol e inactividad correctos
+PASS 3.3 vinculo creado
+INFO estado de entrega del correo en Lab (sin SMTP): PENDIENTE_PRIMER_INGRESO | correo_aceptado= true
+PASS 3.4 Auth acepta el envio (aceptado != entregado: el Lab no tiene SMTP, entrega NO acreditada)
+PASS 3.5 auditoria registra el alta
+PASS 3.5b envio caido: el alta queda CREADO_SIN_CORREO (parcial declarado)
+PASS 3.5c auditoria registra resultado parcial
+PASS 3.6 reintento no duplica (409 ya_existe)
+PASS 3.7 una sola cuenta Auth
+PASS 3.8 email en otra capitalizacion tampoco duplica
+PASS 3.9 validacion rechaza: email invalido
+PASS 3.9b email invalido: no dejo cuenta residual
+PASS 3.9 validacion rechaza: rol inexistente
+PASS 3.9b rol inexistente: no dejo cuenta residual
+PASS 3.9 validacion rechaza: sin establecimientos
+PASS 3.9b sin establecimientos: no dejo cuenta residual
+PASS 3.9 validacion rechaza: establecimiento inexistente
+PASS 3.9b establecimiento inexistente: no dejo cuenta residual
+PASS 3.9 validacion rechaza: nombre con HTML
+PASS 3.9b nombre con HTML: no dejo cuenta residual
+PASS 3.10 falla de perfil -> alta_parcial recuperable
+PASS 3.11 queda cuenta Auth SIN perfil (sin acceso) y NO se borra nada
+PASS 3.12 la cuenta parcial no puede iniciar sesion (sin credencial)
+PASS 3.13 reintento completa la misma cuenta (idempotente)
+PASS 3.14 vinculos completados
+PASS 3.15 sin cuentas duplicadas tras compensacion
+PASS 3.16 la cuenta de alta propia lleva marca de origen en app_metadata
+PASS 3.17 la alta en curso quedo trazada (actor ADMINISTRADOR, destino, resultado parcial/error)
+PASS 3b a) preexistente con contrasena propia: HTTP 409
+PASS 3b a) preexistente con contrasena propia: la cuenta ajena NO fue modificada (hash de credencial, ingreso y metadatos intactos)
+PASS 3b a) preexistente con contrasena propia: no se creo perfil
+PASS 3b a) preexistente con contrasena propia: sin vinculos
+PASS 3b a) su titular sigue pudiendo ingresar con SU contrasena (no se reseteo)
+PASS 3b b) preexistente sin credencial y sin marca: HTTP 409
+PASS 3b b) preexistente sin credencial y sin marca: la cuenta ajena NO fue modificada (hash de credencial, ingreso y metadatos intactos)
+PASS 3b b) preexistente sin credencial y sin marca: no se creo perfil
+PASS 3b b) preexistente sin credencial y sin marca: sin vinculos
+PASS 3b c) marca falsa en user_metadata (+traza): HTTP 409
+PASS 3b c) marca falsa en user_metadata (+traza): la cuenta ajena NO fue modificada (hash de credencial, ingreso y metadatos intactos)
+PASS 3b c) marca falsa en user_metadata (+traza): no se creo perfil
+PASS 3b c) marca falsa en user_metadata (+traza): sin vinculos
+PASS 3b e) marca + traza pero con ingreso previo: HTTP 409
+PASS 3b e) marca + traza pero con ingreso previo: la cuenta ajena NO fue modificada (hash de credencial, ingreso y metadatos intactos)
+PASS 3b e) marca + traza pero con ingreso previo: no se creo perfil
+PASS 3b e) marca + traza pero con ingreso previo: sin vinculos
+PASS 3b f) marca sin traza de auditoria: HTTP 409
+PASS 3b f) marca sin traza de auditoria: la cuenta ajena NO fue modificada (hash de credencial, ingreso y metadatos intactos)
+PASS 3b f) marca sin traza de auditoria: no se creo perfil
+PASS 3b f) marca sin traza de auditoria: sin vinculos
+PASS 3b g) traza de un actor que no es ADMINISTRADOR: HTTP 409
+PASS 3b g) traza de un actor que no es ADMINISTRADOR: la cuenta ajena NO fue modificada (hash de credencial, ingreso y metadatos intactos)
+PASS 3b g) traza de un actor que no es ADMINISTRADOR: no se creo perfil
+PASS 3b g) traza de un actor que no es ADMINISTRADOR: sin vinculos
+PASS 3b h) (previo) la cuenta tiene sesion/JWT emitidos antes del intento
+PASS 3b h) marca + traza pero con sesion previa: HTTP 409
+PASS 3b h) marca + traza pero con sesion previa: la cuenta ajena NO fue modificada (hash de credencial, ingreso y metadatos intactos)
+PASS 3b h) marca + traza pero con sesion previa: no se creo perfil
+PASS 3b h) marca + traza pero con sesion previa: sin vinculos
+PASS 3b h) el JWT previo no obtiene acceso al servicio (sin perfil) -> 403
+PASS 3b h) el JWT previo no ve datos
+PASS 3b las 7 denegaciones quedaron auditadas con motivo
+PASS 3b i) la reanudacion de la alta PROPIA interrumpida si ocurre y no toca ninguna credencial (hash identico)
+PASS 4.1 la plataforma emite enlace de recuperacion (instrumental de prueba, no expuesto por el handler)
+PASS 4.2 la respuesta del alta no contiene enlaces ni tokens
+PASS 4.3 el enlace redirige a la URL de la app permitida con sesion en el fragmento
+PASS 4.3b redirect_to respeta la lista permitida
+PASS 4.4 el usuario fija su propia contrasena con la sesion del enlace
+PASS 4.5 ingresa con la contrasena que eligio
+PASS 4.6 la contrasena del administrador/Lab no sirve
+PASS 4.7 contrasena debil rechazada por la plataforma
+PASS 4.8 el enlace de un solo uso no se reutiliza
+PASS 4.9 reenviar: Auth acepta el pedido
+PASS 4.10 reenviar con envio caido falla de forma explicita (no finge exito)
+PASS 4.11 reenvios seguidos: 429 con mensaje claro o aceptados (200,429)
+PASS 5.1 cambio de rol
+PASS 5.2 cambio de nombre
+PASS 5.3 no se degrada a si mismo
+PASS 5.4 rol fuera de matriz rechazado
+PASS 5.5 uuid invalido rechazado
+PASS 5.6 reemplazo de establecimientos (diff)
+PASS 5.7 vinculos resultantes exactos
+PASS 5.8 no se deja sin establecimientos
+PASS 5.9 reasignar conserva capacidades existentes (jornada_habilitada)
+PASS 5.10 no degrada a PROFESIONAL validador designado
+PASS 5.11 no quita establecimiento donde es validador
+PASS 6.1 antes: la cuenta ve su establecimiento
+PASS 6.2 desactivar (perfil + bloqueo Auth)
+PASS 6.3 JWT vigente ya no ve datos (RLS)
+PASS 6.4 JWT vigente no puede escribir
+PASS 6.5 no renueva el token (bloqueo Auth)
+PASS 6.6 no puede volver a ingresar
+PASS 6.7 no se elimino usuario ni historial
+PASS 6.8 no se desactiva a si mismo
+PASS 6.8b (BIT-56-52) la reactivacion inmediata exige esperar la ventana de sesiones previas
+PASS 6.9 reactivacion (tras la ventana)
+PASS 6.10 reingresa y recupera su alcance
+PASS 7.1 con dos administradores se puede desactivar uno
+PASS 7.1b desactivar es idempotente
+PASS 7.2 el administrador desactivado queda sin acceso al servicio
+PASS 7.3 el ultimo administrador no se desactiva ni por la Data API
+PASS 7.4 ni se degrada por la Data API
+PASS 7.5 ni con service_role
+ERROR:  BIT-75: no se puede desactivar ni degradar al ultimo ADMINISTRADOR activo
+CONTEXT:  PL/pgSQL function public.bit75_proteger_ultimo_admin() line 9 at RAISE
+PASS 7.6 ni borrando el perfil (SQL directo)
+PASS 7.7 reactivacion restablece al administrador de Lab
+PASS 7.8 carrera de desactivacion mutua: queda >=1 administrador activo (401/200, activos=1)
+PASS 7.9 el administrador de Lab queda operativo tras la prueba de carrera
+PASS 8.1 usuario no se auto-eleva por la Data API
+PASS 8.2 no-admin no lee la auditoria
+PASS 8.3 ADMINISTRADOR lee la auditoria
+PASS 8.4 ni ADMINISTRADOR escribe auditoria desde la Data API
+PASS 8.5 la auditoria no se puede borrar ni con service_role
+PASS 8.6 ni modificar
+PASS 8.7 bit75_listar_usuarios no invocable por authenticated (solo servicio)
+PASS 8.8 bit75_listar_usuarios no invocable por anon
+PASS 8.7 bit75_buscar_usuario no invocable por authenticated (solo servicio)
+PASS 8.8 bit75_buscar_usuario no invocable por anon
+PASS 8.9 el JWT de un administrador de la app no abre la API admin de Auth
+PASS 9.1 la auditoria no contiene secretos
+PASS 9.2 respuestas sin secretos
+PASS 9.3 ni claves ni contrasenas en el listado
+PASS 9.4 acciones del actor auditadas con actor/destino/resultado
+PASS 10.1 sin cuentas sinteticas residuales
+PASS 10.2 perfiles de Lab intactos (3)
+RESULTADO: 146 PASS, 0 FAIL

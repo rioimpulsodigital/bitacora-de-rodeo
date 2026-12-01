@@ -1,0 +1,72 @@
+MODO: envoltorio Deno real (http://127.0.0.1:25440)
+PASS C1 con la cuenta bloqueada el refresh token no renueva (user_banned)
+PASS C2 CONTROL DEL RIESGO: al levantar el bloqueo, el refresh token anterior vuelve a emitir tokens (el bloqueo no revoca)
+PASS P0 cuenta con 2 sesiones y 2 refresh tokens
+PASS P1 desactivar: perfil inactivo y cuenta bloqueada
+PASS P1b desactivar NO borra sesiones (se conserva la evidencia para la ventana de espera)
+PASS P1c con la cuenta desactivada el refresh token no renueva
+PASS P1d con la cuenta inactiva su JWT vigente no ve datos (RLS)
+PASS P1e el estado acredita el ancla: bloqueo_auditado = momento del desactivar ok
+PASS P2 reactivar de inmediato: 409 espera_sesiones_previas (ventana de JWT previo)
+PASS P2b la denegacion no activa, no desbloquea y no borra nada (idempotente)
+PASS P2c el mensaje informa desde cuando se puede reactivar
+PASS P2d la denegacion queda auditada con motivo y hora
+PASS P2e la ventana parte del bloqueo acreditado: ancla + 3600 s de JWT + 300 s de margen
+PASS P3 estado: bloqueada, 2 sesiones, 2 tokens, con ultima emision
+PASS P4 reactivar tras la ventana: 200, revoca 2 sesiones y levanta el bloqueo
+PASS P4b no quedan sesiones ni refresh tokens
+PASS P4c perfil activo y sin bloqueo
+PASS P5.1 el refresh token ANTERIOR 1 ya no puede renovar tras levantar el bloqueo
+PASS P5.2 el refresh token ANTERIOR 2 ya no puede renovar tras levantar el bloqueo
+PASS P5.3 el JWT anterior ya no es aceptado por Auth (session_not_found)
+INFO limite medido: el JWT anterior (sin vencer en este ensayo) en la Data API devuelve 1 fila(s): el servidor de datos no consulta la sesion; por eso existe la ventana de espera (JWT vive 3600 s)
+PASS P6 la persona entra con su credencial vigente y ve solo su establecimiento (login nuevo)
+PASS P6b credencial, nombre y rol sin cambios
+PASS P7 otra cuenta no resulto afectada (sesion y refresh intactos)
+PASS P8 auditoria de la reactivacion: recuentos, sin secretos
+PASS E1.0 la persona renueva su token antes de la desactivacion (JWT con emision mas reciente que el ultimo ingreso)
+PASS E1a sin sesiones y con ultimo ingreso viejo: la regla ANTERIOR (ultima emision visible) habria permitido reactivar de inmediato
+PASS E1b la regla nueva SI espera: la ventana parte del bloqueo auditado, no de la ultima emision
+PASS E1c tras la ventana desde el bloqueo, reactiva
+PASS E2.0 sin auditoria ni observacion previas
+PASS E2a sin evidencia: 409 y se registra la primera comprobacion del bloqueo
+PASS E2b segundo intento: misma hora de disponibilidad (anclada a la observacion) y sin nueva observacion
+PASS E2c tras la ventana desde la primera comprobacion, reactiva
+PASS E3.0 con otra duracion de bloqueo, la hora derivada (banned_until - 876000 h) queda en un pasado falso
+PASS E3 la hora derivada nunca ancla por si sola: igual se exige la ventana
+PASS K1.0 reactivacion exitosa durante 27 intentos concurrentes de renovacion
+PASS K1 ningun refresh token anterior logro renovar (antes: user_banned; despues: refresh_token_not_found)
+PASS K1b estado final: 0 sesiones / 0 tokens, activa y sin bloqueo
+PASS K2 4 activaciones simultaneas: todas responden 200 (idempotentes, sin errores espurios)
+PASS K2b estado final consistente: 0/0, activa, sin bloqueo, refresh anterior invalido
+PASS K2c sin auditorias de error por la concurrencia
+PASS A1 activar una cuenta ya activa no cierra sus sesiones
+PASS B1 inactiva sin bloqueo: el servidor primero BLOQUEA y luego aplica la ventana (desde el bloqueo aplicado ahora)
+PASS B1b la ventana parte del bloqueo recien aplicado
+PASS B2 tras la ventana revoca y reactiva
+PASS N1 incluso una cuenta que nunca ingreso espera la ventana desde el bloqueo (conservador: ya no se presume ausencia de JWT)
+PASS N1b tras la ventana se reactiva con 0 revocaciones
+PASS F1 si la funcion de revocacion no existe/falla: 500, cuenta sigue inactiva y bloqueada
+PASS F2 si la revocacion no se confirma (quedan sesiones): 500, cuenta sigue inactiva y bloqueada
+PASS F3 reintento tras corregir la causa: reactiva (idempotente)
+PASS F4 falla la actualizacion del perfil tras revocar: 500, perfil inactivo, cuenta SIGUE bloqueada, sesiones ya revocadas
+PASS F4b en ese estado la persona no puede iniciar sesion (bloqueada)
+PASS F4c reintento: completa la reactivacion sin nueva espera
+PASS F5 falla levantar el bloqueo: perfil activo pero cuenta SIGUE bloqueada y sin sesiones (la persona no puede entrar)
+PASS F5b en ese estado la persona no puede iniciar sesion
+PASS F5c reintento: levanta el bloqueo sin nueva espera y la persona entra
+PASS G1 la funcion rechaza una cuenta NO bloqueada (no puede cerrar sesiones de cuentas activas)
+PASS G2 anon y authenticated (incluso ADMINISTRADOR) no pueden ejecutar las funciones (HTTP 401/403/403)
+PASS G3 cuenta inexistente: rechazada
+PASS G4 restriccion de cuenta objetivo: una cuenta de Auth SIN perfil (aunque este bloqueada) no se revoca
+PASS G5 cuenta ajena: revocar una cuenta bloqueada no afecta a ninguna otra (la otra conserva 2/2 y renueva)
+PASS G6 la auditoria sigue de solo agregado (trigger habilitado tras los ensayos)
+PASS S1 postflight del paquete: 6/6 OK (SECURITY DEFINER, search_path fijo, EXECUTE solo service_role, propietario)
+PASS X1 con la reactivacion suspendida, desactivar sigue funcionando
+PASS X2 con la reactivacion suspendida, activar responde 503 sin tocar nada (cuenta inactiva, bloqueada, sesiones intactas)
+PASS X3 al reactivar el interruptor (instancia normal) la reactivacion procede y revoca
+PASS Z1 la sesion del ADMINISTRADOR de la prueba no resulto afectada por ninguna revocacion
+PASS R1 perfiles y vinculos: solo los sinteticos agregados (1 sin perfil)
+PASS R2 limpieza: Lab restaurado (3 perfiles / 3 usuarios)
+
+RESULTADO: 68 PASS / 0 FAIL
