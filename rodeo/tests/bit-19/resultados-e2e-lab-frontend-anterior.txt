@@ -1,0 +1,7 @@
+PASS login como PROFESIONAL y tablero local (viewport movil 390x844)
+PASS frontend anterior: listado de Novedades carga con la base migrada
+PASS frontend anterior: crea Novedad con un Paciente y la base crea el vinculo (sincronizacion)
+PASS frontend anterior: editar el Paciente reemplaza el vinculo y el espejo coincide
+PASS frontend anterior: consulta de Informes (embed animales) sin ambiguedad
+PASS sin solicitudes a Supabase remoto
+RESULTADO: todo PASS

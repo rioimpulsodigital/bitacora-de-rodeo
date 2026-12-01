@@ -7,10 +7,16 @@ import {
   listLotesParaSelector,
   crearNovedad,
   actualizarNovedad,
+  crearNovedadMulti,
+  actualizarNovedadMulti,
+  soportaMultiPaciente,
+  getFotosFirmadas,
   eliminarNovedad,
-  TIPOS,
+  tiposDisponibles,
   tipoLabel,
 } from './services.js';
+import { montarSelectorPacientes } from './selector-pacientes.js';
+import { pacientesDeNovedad, vinculadosFueraDelPool, validarSeleccion } from './seleccion.js';
 import {
   bloquearSiEsAjeno, capturarContexto, contextoSigueVigente, MENSAJE_CONTEXTO_CAMBIO,
 } from '../../services/contexto.js';
@@ -22,16 +28,20 @@ function fmtVisita(v) {
   return `${d}/${m}/${y} — ${v.tipo ?? ''}`;
 }
 
-export async function mountNovedadForm(contenedor, ctx, id) {
+// `tipoInicial`: alta rápida desde el listado (p. ej. «Registrar robo» abre #novedades/nueva/robo).
+export async function mountNovedadForm(contenedor, ctx, id, { tipoInicial = '' } = {}) {
   contenedor.innerHTML = '<p class="rodeo-loading">Cargando…</p>';
   const esEdicion = Boolean(id);
   const esAdmin = ctx.perfil.rol === 'ADMINISTRADOR';
   const puedeVerVisitas = puedeAccederModulo(ctx.perfil, 'visitas');
   const contextoAlMontar = capturarContexto(ctx); // BIT-70
+  // BIT-19: una sola clave por formulario abierto; si el envío se repite (doble toque, reintento), la base devuelve la misma Novedad.
+  const requestId = (globalThis.crypto?.randomUUID?.()) ?? null;
 
   try {
+    const multi = await soportaMultiPaciente();
     const [novedad, visitas, animales, lotes] = await Promise.all([
-      esEdicion ? getNovedad(id) : Promise.resolve(null),
+      esEdicion ? getNovedad(id, { multi }) : Promise.resolve(null),
       puedeVerVisitas ? listVisitasParaSelector(ctx.establecimientoActivoId) : Promise.resolve([]),
       listAnimalesParaSelector(ctx.establecimientoActivoId),
       listLotesParaSelector(ctx.establecimientoActivoId),
@@ -58,10 +68,12 @@ export async function mountNovedadForm(contenedor, ctx, id) {
       }
     }
 
-    const tipoActual = novedad?.tipo ?? '';
+    const tipoActual = novedad?.tipo ?? (multi && tiposDisponibles(multi).includes(tipoInicial) ? tipoInicial : '');
     const mostrarPrecip = tipoActual === 'clima';
+    const vinculadosIniciales = multi ? pacientesDeNovedad(novedad) : [];
+    const fueraDelPool = vinculadosFueraDelPool(animales, vinculadosIniciales);
 
-    const opcionesTipo = TIPOS.map(
+    const opcionesTipo = tiposDisponibles(multi).map(
       (t) => `<option value="${t}" ${tipoActual === t ? 'selected' : ''}>${tipoLabel(t)}</option>`
     ).join('');
 
@@ -123,11 +135,15 @@ export async function mountNovedadForm(contenedor, ctx, id) {
           ${opcionesVisita}
         </select>` : ''}
 
-        <label class="form-label">Paciente Animal (opcional)</label>
+        ${multi
+          ? `<label class="form-label">Pacientes <span id="pacientes-requisito" class="form-required" style="display:${tipoActual === 'robo' ? '' : 'none'}">* al menos uno</span></label>
+        <p class="form-hint" style="color:var(--color-text-muted,#888);font-size:.85rem;margin-top:0">Tocá los Pacientes involucrados. Sin selección, la Novedad es general del establecimiento.</p>
+        <div id="selector-pacientes"></div>`
+          : `<label class="form-label">Paciente Animal (opcional)</label>
         <select class="form-field" name="animal_id">
           <option value="">— Sin animal —</option>
           ${opcionesAnimal}
-        </select>
+        </select>`}
 
         <label class="form-label">Lote (opcional)</label>
         <select class="form-field" name="lote_id">
@@ -152,10 +168,22 @@ export async function mountNovedadForm(contenedor, ctx, id) {
       </form>
       </div>`;
 
+    // BIT-19: selector visual multi-Paciente (solo con la base migrada).
+    const selector = multi
+      ? montarSelectorPacientes(document.getElementById('selector-pacientes'), {
+          pacientes: animales,
+          fuera: fueraDelPool,
+          seleccionados: vinculadosIniciales.map((a) => a.id),
+          getFotos: getFotosFirmadas,
+        })
+      : null;
+
     // Mostrar/ocultar precipitacion_mm según tipo
     document.getElementById('novedad-tipo').addEventListener('change', (e) => {
       document.getElementById('campo-precipitacion').style.display =
         e.target.value === 'clima' ? '' : 'none';
+      const req = document.getElementById('pacientes-requisito');
+      if (req) req.style.display = e.target.value === 'robo' ? '' : 'none';
     });
 
     // Enviar a la Papelera (solo ADMINISTRADOR; soft-delete server-side vía
@@ -212,11 +240,24 @@ export async function mountNovedadForm(contenedor, ctx, id) {
         return;
       }
 
+      // BIT-19: la misma regla vive en la base; acá solo se adelanta el mensaje.
+      const seleccionados = selector ? selector.getSeleccion() : [];
+      const errSel = selector ? validarSeleccion({ tipo: campos.tipo, seleccionados }) : null;
+      if (errSel) {
+        errEl.textContent = errSel;
+        errEl.style.display = '';
+        return;
+      }
+
       const btn = e.target.querySelector('[type="submit"]');
       btn.disabled = true;
       btn.textContent = 'Guardando…';
       try {
-        if (esEdicion) {
+        if (selector) {
+          campos.descripcion = campos.descripcion.trim();
+          if (esEdicion) await actualizarNovedadMulti(id, campos, seleccionados);
+          else await crearNovedadMulti(campos, seleccionados, requestId);
+        } else if (esEdicion) {
           await actualizarNovedad(id, campos);
         } else {
           await crearNovedad(campos);

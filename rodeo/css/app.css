@@ -540,3 +540,49 @@
   .rodeo-catastro-pill { padding: 14px 10px; font-size: 15px; min-height: 48px; }
   .rodeo-catastro-form .salida-btn { padding: 16px; font-size: 16px; }
 }
+
+/* ── BIT-19 — Novedades multi-Paciente: selector visual (mobile-first), filtros y tarjetas ───────────── */
+.nv-acciones-cabecera { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.nv-btn-robo { background: #8c1a1a; }
+.nv-filtros { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.nv-filtro {
+  font-family: var(--font-display); font-size: 12px; font-weight: 600; cursor: pointer;
+  background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+  border-radius: 999px; padding: 8px 16px; min-height: 40px;
+}
+.nv-filtro-activo { background: var(--dark-teal); color: #fff; border-color: var(--dark-teal); }
+.nv-insignia-robo { font-size: 12px; }
+
+.nv-sel-barra { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.nv-sel-buscar { flex: 1 1 220px; margin: 0; }
+.nv-sel-contador { font-family: var(--font-display); font-size: 13px; font-weight: 600; color: var(--dark-teal); }
+.nv-sel-error { color: #8c1a1a; font-size: 13px; margin-bottom: 8px; }
+.nv-sel-fuera { margin-bottom: 10px; }
+.nv-sel { margin-bottom: 14px; }
+.nv-sel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-height: 60vh; overflow-y: auto; padding: 2px 8px 2px 2px; -webkit-overflow-scrolling: touch; }
+.nv-sel-acciones { margin-top: 8px; }
+.nv-chip {
+  font-family: var(--font-body); font-size: 12px; cursor: pointer; margin: 0 6px 6px 0;
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 999px; padding: 8px 12px; min-height: 36px;
+}
+.nv-paciente {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: left; text-decoration: none; color: var(--text);
+  background: var(--surface); border: 2px solid var(--border); border-radius: 14px; padding: 8px; cursor: pointer; min-height: 44px;
+  font-family: var(--font-body);
+}
+.nv-paciente-activo { border-color: var(--dark-teal); background: #d9efe9; }
+.nv-paciente-foto {
+  position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 10px; overflow: hidden;
+  background: var(--surface2); display: flex; align-items: center; justify-content: center;
+}
+.nv-paciente-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nv-paciente-sinfoto { font-size: 32px; opacity: .55; }
+.nv-paciente-check {
+  position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--dark-teal); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center;
+}
+.nv-paciente-nombre { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.nv-paciente-detalle { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+@media (min-width: 560px) { .nv-sel-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
+/* BIT-19: el listado de Novedades ahora puede traer varios Pacientes por fila; en pantallas angostas la tabla se desplaza dentro de su tarjeta. */
+.nv-tabla { overflow-x: auto; -webkit-overflow-scrolling: touch; }

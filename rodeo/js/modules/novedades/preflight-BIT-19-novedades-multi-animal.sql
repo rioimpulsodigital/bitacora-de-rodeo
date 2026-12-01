@@ -1,0 +1,38 @@
+-- BIT-19 — PREFLIGHT (SOLO LECTURA). Ejecutar antes de la migracion, como postgres sin JWT. Una fila por control: OK / STOP / INFO.
+-- STOP = no aplicar. INFO = guardar el dato para compararlo con el postflight.
+SELECT 'P1 rol postgres sin JWT' AS control,
+       CASE WHEN current_user='postgres' AND auth.uid() IS NULL THEN 'OK' ELSE 'STOP' END AS resultado,
+       current_user::text AS dato
+UNION ALL SELECT 'P2 novedades_establecimiento con las 16 columnas esperadas',
+       CASE WHEN count(*)=16 THEN 'OK' ELSE 'STOP' END, count(*)::text
+  FROM information_schema.columns WHERE table_schema='public' AND table_name='novedades_establecimiento'
+   AND column_name IN ('id','establecimiento_id','fecha','hora','tipo','descripcion','precipitacion_mm','visita_id','animal_id','lote_id','created_by','created_at','updated_at','updated_by','deleted_at','deleted_by')
+UNION ALL SELECT 'P3 tabla puente NO existe', CASE WHEN to_regclass('public.novedades_animales') IS NULL THEN 'OK' ELSE 'STOP' END, coalesce(to_regclass('public.novedades_animales')::text,'-')
+UNION ALL SELECT 'P4 columna client_request_id NO existe', CASE WHEN count(*)=0 THEN 'OK' ELSE 'STOP' END, count(*)::text
+  FROM information_schema.columns WHERE table_schema='public' AND table_name='novedades_establecimiento' AND column_name='client_request_id'
+UNION ALL SELECT 'P5 funciones nuevas NO existen', CASE WHEN count(*)=0 THEN 'OK' ELSE 'STOP' END, count(*)::text
+  FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('crear_novedad_multi','actualizar_novedad_multi','bit19_vinculo_validar','bit19_vinculo_sincronizar','bit19_novedad_legacy_sync','bit19_exigir_pacientes_robo')
+UNION ALL SELECT 'P6 funciones requeridas existen (get_mi_rol, tiene_acceso_establecimiento)',
+       CASE WHEN to_regprocedure('public.get_mi_rol()') IS NOT NULL AND to_regprocedure('public.tiene_acceso_establecimiento(uuid)') IS NOT NULL THEN 'OK' ELSE 'STOP' END, '-'
+UNION ALL SELECT 'P7 tablas animales y establecimientos', CASE WHEN to_regclass('public.animales') IS NOT NULL AND to_regclass('public.establecimientos') IS NOT NULL THEN 'OK' ELSE 'STOP' END, '-'
+UNION ALL SELECT 'P8 Novedades: total / con animal_id / en Papelera', 'INFO',
+       count(*)::text||' / '||count(animal_id)::text||' / '||count(*) FILTER (WHERE deleted_at IS NOT NULL)::text FROM public.novedades_establecimiento
+UNION ALL SELECT 'P9 animal_id sin Paciente existente (debe ser 0)', CASE WHEN count(*)=0 THEN 'OK' ELSE 'STOP' END, count(*)::text
+  FROM public.novedades_establecimiento n WHERE n.animal_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.animales a WHERE a.id=n.animal_id)
+UNION ALL SELECT 'P10 vinculos historicos cuyo Paciente esta HOY en otro establecimiento (se preservan; informativo)', 'INFO', count(*)::text
+  FROM public.novedades_establecimiento n JOIN public.animales a ON a.id=n.animal_id WHERE a.establecimiento_actual_id IS DISTINCT FROM n.establecimiento_id
+UNION ALL SELECT 'P11 Novedades ya tipificadas robo o fallecimiento (esperado 0; si no, revisar)', CASE WHEN count(*)=0 THEN 'OK' ELSE 'STOP' END, count(*)::text
+  FROM public.novedades_establecimiento WHERE tipo IN ('robo','fallecimiento')
+UNION ALL SELECT 'P12 distribucion de tipos (informativo)', 'INFO', coalesce(string_agg(coalesce(tipo,'(sin tipo)')||'='||c, ', ' ORDER BY tipo),'-')
+  FROM (SELECT tipo, count(*) c FROM public.novedades_establecimiento GROUP BY tipo) t
+UNION ALL SELECT 'P13 triggers sobre novedades_establecimiento (guardar; deben seguir tras la migracion)', 'INFO', coalesce(string_agg(tgname, ',' ORDER BY tgname),'-')
+  FROM pg_trigger WHERE tgrelid='public.novedades_establecimiento'::regclass AND NOT tgisinternal
+UNION ALL SELECT 'P14 policies sobre novedades_establecimiento (huella; no cambian)', 'INFO',
+       md5(coalesce(string_agg(policyname||cmd||coalesce(qual,'')||coalesce(with_check,''), ';' ORDER BY policyname),'')) FROM pg_policies WHERE tablename='novedades_establecimiento'
+UNION ALL SELECT 'P15 trigger de guardia del Asistente (bit56_guard_novedad) presente', CASE WHEN EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.novedades_establecimiento'::regclass AND tgname='bit56_guard_novedad') THEN 'OK' ELSE 'STOP' END, '-'
+UNION ALL SELECT 'P16 huella de datos de Novedades (md5; debe ser igual en el postflight)', 'INFO',
+       md5(coalesce(string_agg(concat_ws('|', id, establecimiento_id, fecha, hora, tipo, descripcion, precipitacion_mm, visita_id, animal_id, lote_id, created_by, created_at, updated_at, updated_by, deleted_at, deleted_by), ';' ORDER BY id),''))
+  FROM public.novedades_establecimiento
+UNION ALL SELECT 'P17 huella de definiciones de funciones public (md5; debe ser igual salvo las nuevas)', 'INFO',
+       md5(string_agg(proname||md5(pg_get_functiondef(oid)), ';' ORDER BY proname, oid::text)) FROM pg_proc WHERE pronamespace='public'::regnamespace
+ORDER BY 1;

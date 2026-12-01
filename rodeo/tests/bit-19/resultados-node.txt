@@ -1,0 +1,17 @@
+✔ normalizar quita tildes y mayúsculas (3.8739ms)
+✔ filtrarPacientes: por nombre, ID, sexo y pelaje (sin tildes); vacío = todos (4.5982ms)
+✔ detalleSecundario muestra solo datos reales (0.2675ms)
+✔ alternar agrega, quita y conserva el orden de elección (0.2721ms)
+✔ alternar respeta el tope y no muta la entrada (0.7887ms)
+✔ validarSeleccion: Robo exige al menos un Paciente; otros tipos aceptan 0..N (0.2273ms)
+✔ pacientesDeNovedad: tabla puente ordenada; sin ella, espejo animal_id; sin nada, vacío (0.4218ms)
+✔ resumenPacientes compacta el listado (0.1841ms)
+✔ vinculadosFueraDelPool detecta Pacientes de otro establecimiento ya vinculados (0.2701ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 174.3603
