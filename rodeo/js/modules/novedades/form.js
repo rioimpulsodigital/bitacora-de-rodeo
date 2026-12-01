@@ -7,10 +7,19 @@ import {
   listLotesParaSelector,
   crearNovedad,
   actualizarNovedad,
+  crearNovedadMulti,
+  actualizarNovedadMulti,
+  soportaMultiPaciente,
+  getFotosFirmadas,
   eliminarNovedad,
-  TIPOS,
+  tiposDisponibles,
   tipoLabel,
 } from './services.js';
+import { montarSelectorPacientes } from './selector-pacientes.js';
+import {
+  pacientesDeNovedad, vinculadosFueraDelPool, validarSeleccion, normalizarCausas, causasDeNovedad,
+  TIPOS_QUE_EXIGEN_PACIENTE, TIPO_CON_CAUSA, MAX_CAUSA,
+} from './seleccion.js';
 import {
   bloquearSiEsAjeno, capturarContexto, contextoSigueVigente, MENSAJE_CONTEXTO_CAMBIO,
 } from '../../services/contexto.js';
@@ -22,16 +31,20 @@ function fmtVisita(v) {
   return `${d}/${m}/${y} — ${v.tipo ?? ''}`;
 }
 
-export async function mountNovedadForm(contenedor, ctx, id) {
+// `tipoInicial`: alta rápida desde el listado (p. ej. «Registrar robo» abre #novedades/nueva/robo).
+export async function mountNovedadForm(contenedor, ctx, id, { tipoInicial = '' } = {}) {
   contenedor.innerHTML = '<p class="rodeo-loading">Cargando…</p>';
   const esEdicion = Boolean(id);
   const esAdmin = ctx.perfil.rol === 'ADMINISTRADOR';
   const puedeVerVisitas = puedeAccederModulo(ctx.perfil, 'visitas');
   const contextoAlMontar = capturarContexto(ctx); // BIT-70
+  // BIT-19: una sola clave por formulario abierto; si el envío se repite (doble toque, reintento), la base devuelve la misma Novedad.
+  const requestId = (globalThis.crypto?.randomUUID?.()) ?? null;
 
   try {
+    const multi = await soportaMultiPaciente();
     const [novedad, visitas, animales, lotes] = await Promise.all([
-      esEdicion ? getNovedad(id) : Promise.resolve(null),
+      esEdicion ? getNovedad(id, { multi }) : Promise.resolve(null),
       puedeVerVisitas ? listVisitasParaSelector(ctx.establecimientoActivoId) : Promise.resolve([]),
       listAnimalesParaSelector(ctx.establecimientoActivoId),
       listLotesParaSelector(ctx.establecimientoActivoId),
@@ -58,10 +71,12 @@ export async function mountNovedadForm(contenedor, ctx, id) {
       }
     }
 
-    const tipoActual = novedad?.tipo ?? '';
+    const tipoActual = novedad?.tipo ?? (multi && tiposDisponibles(multi).includes(tipoInicial) ? tipoInicial : '');
     const mostrarPrecip = tipoActual === 'clima';
+    const vinculadosIniciales = multi ? pacientesDeNovedad(novedad) : [];
+    const fueraDelPool = vinculadosFueraDelPool(animales, vinculadosIniciales);
 
-    const opcionesTipo = TIPOS.map(
+    const opcionesTipo = tiposDisponibles(multi).map(
       (t) => `<option value="${t}" ${tipoActual === t ? 'selected' : ''}>${tipoLabel(t)}</option>`
     ).join('');
 
@@ -117,17 +132,27 @@ export async function mountNovedadForm(contenedor, ctx, id) {
         <label class="form-label">Descripción <span class="form-required">*</span></label>
         <textarea class="form-field" name="descripcion" rows="4" required>${escapeHtml(novedad?.descripcion ?? '')}</textarea>
 
+        ${multi ? `<div id="campo-causa" style="display:${tipoActual === TIPO_CON_CAUSA ? '' : 'none'}">
+          <label class="form-label">Causa (si se conoce)</label>
+          <textarea class="form-field" name="causa" rows="2" maxlength="${MAX_CAUSA}" placeholder="Opcional. No hace falta un diagnóstico.">${escapeHtml(novedad?.causa ?? '')}</textarea>
+          <div id="causas-paciente"></div>
+        </div>` : ''}
+
         ${puedeVerVisitas ? `<label class="form-label">Visita relacionada (opcional)</label>
         <select class="form-field" name="visita_id">
           <option value="">— Sin visita —</option>
           ${opcionesVisita}
         </select>` : ''}
 
-        <label class="form-label">Paciente Animal (opcional)</label>
+        ${multi
+          ? `<label class="form-label">Pacientes <span id="pacientes-requisito" class="form-required" style="display:${TIPOS_QUE_EXIGEN_PACIENTE.includes(tipoActual) ? '' : 'none'}">* al menos uno</span></label>
+        <p class="form-hint" style="color:var(--color-text-muted,#888);font-size:.85rem;margin-top:0">Tocá los Pacientes involucrados. Sin selección, la Novedad es general del establecimiento.</p>
+        <div id="selector-pacientes"></div>`
+          : `<label class="form-label">Paciente Animal (opcional)</label>
         <select class="form-field" name="animal_id">
           <option value="">— Sin animal —</option>
           ${opcionesAnimal}
-        </select>
+        </select>`}
 
         <label class="form-label">Lote (opcional)</label>
         <select class="form-field" name="lote_id">
@@ -152,10 +177,46 @@ export async function mountNovedadForm(contenedor, ctx, id) {
       </form>
       </div>`;
 
+    // BIT-19-02: causa propia por Paciente (opcional) cuando el Fallecimiento involucra a varios y la causa difiere.
+    const causasPorPaciente = multi ? { ...causasDeNovedad(novedad) } : {};
+    const etiquetas = new Map([...animales, ...fueraDelPool].map((a) => [a.id, etiquetaPaciente(a)]));
+    const pintarCausasPaciente = () => {
+      const host = document.getElementById('causas-paciente');
+      if (!host) return;
+      const esFallecimiento = document.getElementById('novedad-tipo').value === TIPO_CON_CAUSA;
+      const ids = selector ? selector.getSeleccion() : [];
+      if (!esFallecimiento || ids.length < 2) { host.innerHTML = ''; return; }
+      host.innerHTML = `<details ${ids.some((id) => causasPorPaciente[id]) ? 'open' : ''}>
+        <summary class="form-hint">Causa distinta por Paciente (opcional)</summary>
+        ${ids.map((id) => `<label class="form-label">${escapeHtml(etiquetas.get(id) ?? '')}</label>
+          <input class="form-field" type="text" maxlength="${MAX_CAUSA}" data-causa-paciente="${escapeHtml(id)}" value="${escapeHtml(causasPorPaciente[id] ?? '')}" placeholder="Si es la misma, dejar vacío">`).join('')}
+      </details>`;
+      host.querySelectorAll('[data-causa-paciente]').forEach((inp) => {
+        inp.addEventListener('input', () => { causasPorPaciente[inp.dataset.causaPaciente] = inp.value; });
+      });
+    };
+
+    // BIT-19: selector visual multi-Paciente (solo con la base migrada).
+    const selector = multi
+      ? montarSelectorPacientes(document.getElementById('selector-pacientes'), {
+          pacientes: animales,
+          fuera: fueraDelPool,
+          seleccionados: vinculadosIniciales.map((a) => a.id),
+          getFotos: getFotosFirmadas,
+          onChange: () => pintarCausasPaciente(),
+        })
+      : null;
+    pintarCausasPaciente();
+
     // Mostrar/ocultar precipitacion_mm según tipo
     document.getElementById('novedad-tipo').addEventListener('change', (e) => {
       document.getElementById('campo-precipitacion').style.display =
         e.target.value === 'clima' ? '' : 'none';
+      const req = document.getElementById('pacientes-requisito');
+      if (req) req.style.display = TIPOS_QUE_EXIGEN_PACIENTE.includes(e.target.value) ? '' : 'none';
+      const campoCausa = document.getElementById('campo-causa');
+      if (campoCausa) campoCausa.style.display = e.target.value === TIPO_CON_CAUSA ? '' : 'none';
+      pintarCausasPaciente();
     });
 
     // Enviar a la Papelera (solo ADMINISTRADOR; soft-delete server-side vía
@@ -212,11 +273,33 @@ export async function mountNovedadForm(contenedor, ctx, id) {
         return;
       }
 
+      // BIT-19: la misma regla vive en la base; acá solo se adelanta el mensaje.
+      const seleccionados = selector ? selector.getSeleccion() : [];
+      const errSel = selector ? validarSeleccion({ tipo: campos.tipo, seleccionados }) : null;
+      if (errSel) {
+        errEl.textContent = errSel;
+        errEl.style.display = '';
+        return;
+      }
+
+      const nc = selector
+        ? normalizarCausas({ tipo: campos.tipo, seleccionados, causa: campos.causa, causasPorPaciente })
+        : { causa: '', causas: {}, error: null };
+      if (nc.error) {
+        errEl.textContent = nc.error;
+        errEl.style.display = '';
+        return;
+      }
+
       const btn = e.target.querySelector('[type="submit"]');
       btn.disabled = true;
       btn.textContent = 'Guardando…';
       try {
-        if (esEdicion) {
+        if (selector) {
+          campos.descripcion = campos.descripcion.trim();
+          if (esEdicion) await actualizarNovedadMulti(id, campos, seleccionados, { causa: nc.causa, causas: nc.causas });
+          else await crearNovedadMulti(campos, seleccionados, requestId, { causa: nc.causa, causas: nc.causas });
+        } else if (esEdicion) {
           await actualizarNovedad(id, campos);
         } else {
           await crearNovedad(campos);

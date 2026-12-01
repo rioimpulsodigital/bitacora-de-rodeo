@@ -1,0 +1,42 @@
+PASS login como PROFESIONAL y tablero local (viewport movil 390x844)
+PASS foto sintetica en Storage privado (subida ahora o ya existente de una corrida anterior)
+PASS embed historico animales(...) (Informes, listados antiguos) sin ambiguedad + embed de la tabla puente
+PASS listado: boton visible «Registrar robo» y filtros Todas/Robos
+PASS formulario abierto con tipo Robo preseleccionado
+PASS requisito «al menos uno» visible para Robo
+PASS tarjetas de Pacientes del establecimiento (5)
+PASS contador inicial
+PASS foto principal firmada se muestra en la tarjeta
+PASS Robo sin Pacientes: se rechaza con mensaje claro
+PASS nada persistido tras el rechazo
+PASS busqueda por pelaje filtra a 1 tarjeta
+PASS contador: 3 seleccionados
+PASS tarjetas marcadas con aria-pressed
+PASS tocar otra vez quita la seleccion
+PASS Robo creado y vuelta al listado
+PASS una sola Novedad creada
+PASS 3 vinculos en el orden elegido (Sol, Luna, Trueno) y espejo animal_id = Sol
+PASS listado: tipo Robo con insignia y resumen «+1 más»
+PASS filtro Robos muestra 1 fila
+PASS detalle: 3 Pacientes con enlace a su ficha
+PASS detalle: foto principal
+PASS edicion: 3 preseleccionados
+PASS edicion guardada: Sol, Trueno, Estrella (Luna quitada; Sol sigue primero)
+PASS RPC por PostgREST con sesion real: reintento devuelve la misma Novedad
+PASS una sola Novedad Idempotente
+PASS alta general: requisito de Paciente oculto y campo causa oculto
+PASS tipos Robo y Fallecimiento disponibles
+PASS Novedad general sin Pacientes se guarda
+PASS Fallecimiento: requisito «al menos uno» y campo causa visibles
+PASS Fallecimiento sin Pacientes: se rechaza con mensaje propio
+PASS nada persistido tras el rechazo
+PASS con 1 Paciente no se ofrece causa por Paciente
+PASS con 2 Pacientes aparece «Causa distinta por Paciente (opcional)»
+PASS Fallecimiento creado: una Novedad, 2 vinculos, causa del hecho recortada
+PASS causa propia guardada solo para el Paciente que la indico
+PASS detalle muestra la causa del hecho y la causa propia
+PASS edicion: causa y causa por Paciente precargadas
+PASS cambiar a otro tipo oculta la causa
+PASS al dejar de ser Fallecimiento se limpian las causas y los vinculos se conservan
+PASS sin solicitudes a Supabase remoto
+RESULTADO: todo PASS

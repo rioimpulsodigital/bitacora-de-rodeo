@@ -1,0 +1,134 @@
+### 0. fixture sintetico (estado legacy)
+ok
+PASS S1 el CHECK sembrado es el LITERAL productivo exacto (seis tipos, sin IS NULL OR)
+### 0b. ayudantes
+ok
+### 1. linea base previa
+       clave        |              valor               
+--------------------+----------------------------------
+ funciones_publicas | 68774b4ccb6c136b233e9e13b99ab463
+ grants_novedades   | 7710e501d1665b502a998d0c55a3545e
+ huella_novedades   | 256bdce11643bb1c70b5667dac0a7664
+ n_con_animal       | 3
+ n_novedades        | 7
+ policies_novedades | 0fa206a6d61a60c252c1600d08001dda
+ triggers_novedades | 7123f347e22c1e1b8c3ccbd2e50c844e
+(7 rows)
+
+### 1b. PREFLIGHT (solo lectura)
+control | resultado | dato
+P1 rol postgres sin JWT | OK | postgres
+P10 vinculos historicos cuyo Paciente esta HOY en otro establecimiento (se preservan; informativo) | INFO | 1
+P11 Novedades ya tipificadas robo o fallecimiento (esperado 0; si hay alguna sin Paciente la migracion aborta) | OK | 0
+P12 distribucion de tipos (informativo) | INFO | clima=1, otro=3, (sin tipo)=3
+P13 triggers sobre novedades_establecimiento (guardar; deben seguir tras la migracion) | INFO | bit56_guard_novedad,bit70_novedades_bloquear_traslado
+P14 policies sobre novedades_establecimiento (huella; no cambian) | INFO | 0fa206a6d61a60c252c1600d08001dda
+P15 trigger de guardia del Asistente (bit56_guard_novedad) presente | OK | -
+P16 huella de datos de Novedades (md5; debe ser igual en el postflight) | INFO | 256bdce11643bb1c70b5667dac0a7664
+P17 huella de definiciones de funciones public (md5; debe ser igual salvo las nuevas) | INFO | 68774b4ccb6c136b233e9e13b99ab463
+P18 tipos de las columnas que usa la migracion (animal_id uuid, establecimiento_id uuid, tipo text, descripcion text, deleted_at timestamptz, created_by uuid) | OK | 6 de 6
+P19 authenticated con INSERT y UPDATE a nivel de TABLA en novedades_establecimiento (las columnas nuevas dependen de eso) | OK | -
+P2 novedades_establecimiento con las 16 columnas esperadas | OK | 16
+P20 funciones de Papelera/borrado existentes: nombre:SECURITY DEFINER:md5(definicion) (contrastar con lo asumido; no se presume equivalencia con el Laboratorio) | INFO | -
+P21 policies y grants de novedades_adjuntos (informativo: la evidencia fotografica de Fallecimiento no forma parte de este paquete) | INFO | 6 policies
+P22 CHECK de tipo: forma literal productiva de seis valores (sin IS NULL OR), validado, y definicion exacta normalizada | OK | CHECK ((tipo = ANY (ARRAY['clima'::text, 'infraestructura'::text, 'movimiento'::text, 'productivo'::text, 'trabajo'::text, 'otro'::text])))
+P3 tabla puente NO existe | OK | -
+P4 columnas client_request_id y causa NO existen | OK | 0
+P5 funciones nuevas NO existen | OK | 0
+P6 funciones requeridas existen (get_mi_rol, tiene_acceso_establecimiento) | OK | -
+P7 tablas animales y establecimientos | OK | -
+P8 Novedades: total / con animal_id / en Papelera | INFO | 7 / 3 / 1
+P9 animal_id sin Paciente existente (debe ser 0) | OK | 0
+(22 rows)
+### 2. migracion
+migracion OK
+### 2b. POSTFLIGHT inmediato
+control | resultado | dato
+Q1 tabla puente con RLS activa | OK | novedades_animales
+Q10 policies previas de novedades (debe ser IGUAL al P14) | INFO | 0fa206a6d61a60c252c1600d08001dda
+Q11 ningun Robo ni Fallecimiento activo sin Paciente | OK | 0
+Q12 CHECK de tipo validado con ocho valores (incluye Robo y Fallecimiento) | OK | CHECK ((tipo = ANY (ARRAY['clima'::text, 'infraestructura'::text, 'movimiento'::text, 'productivo'::text, 'trabajo'::text, 'otro'::text, 'robo'::text, 'fallecimiento'::text])))
+Q2 policies de la tabla puente = 4 (select, insert, update, delete) | OK | novedades_animales_delete:DELETE, novedades_animales_insert:INSERT, novedades_animales_select:SELECT, novedades_animales_update:UPDATE
+Q3 grants tabla puente: solo authenticated SELECT,INSERT,DELETE | OK | authenticated:DELETE,authenticated:INSERT,authenticated:SELECT
+Q3b unico privilegio de columna: UPDATE(causa) para authenticated | OK | authenticated:UPDATE:causa
+Q3c authenticated puede escribir las columnas nuevas de novedades_establecimiento (causa, client_request_id) | OK | -
+Q4 triggers bit19 (5) y los previos intactos | OK | bit19_evento_requiere_pacientes,bit19_novedad_legacy_sync,bit56_guard_novedad,bit70_novedades_bloquear_traslado
+Q5 funciones: RPC invoker con EXECUTE solo authenticated; triggers sin EXECUTE de clientes | OK | -
+Q6 backfill: Novedades con vinculos = Novedades con animal_id (total debe ser IGUAL al P8 tras migrar; despues puede haber mas vinculos que Novedades) | OK | 3 vinculos / 3 Novedades
+Q7 espejo animal_id = primer Paciente en todas las Novedades | OK | 0
+Q8 huella de datos de Novedades (debe ser IGUAL al P16 si no hubo escrituras) | INFO | 256bdce11643bb1c70b5667dac0a7664
+Q9 huella de funciones previas (debe ser IGUAL al P17) | INFO | 68774b4ccb6c136b233e9e13b99ab463
+(14 rows)
+### 3. pruebas funcionales
+pass | fail | total
+145 | 0 | 145
+(1 row)
+nombre | obtenido | esperado
+(0 rows)
+### 3b. POSTFLIGHT tras las pruebas
+control | resultado | dato
+Q1 tabla puente con RLS activa | OK | novedades_animales
+Q10 policies previas de novedades (debe ser IGUAL al P14) | INFO | 0fa206a6d61a60c252c1600d08001dda
+Q11 ningun Robo ni Fallecimiento activo sin Paciente | OK | 0
+Q12 CHECK de tipo validado con ocho valores (incluye Robo y Fallecimiento) | OK | CHECK ((tipo = ANY (ARRAY['clima'::text, 'infraestructura'::text, 'movimiento'::text, 'productivo'::text, 'trabajo'::text, 'otro'::text, 'robo'::text, 'fallecimiento'::text])))
+Q2 policies de la tabla puente = 4 (select, insert, update, delete) | OK | novedades_animales_delete:DELETE, novedades_animales_insert:INSERT, novedades_animales_select:SELECT, novedades_animales_update:UPDATE
+Q3 grants tabla puente: solo authenticated SELECT,INSERT,DELETE | OK | authenticated:DELETE,authenticated:INSERT,authenticated:SELECT
+Q3b unico privilegio de columna: UPDATE(causa) para authenticated | OK | authenticated:UPDATE:causa
+Q3c authenticated puede escribir las columnas nuevas de novedades_establecimiento (causa, client_request_id) | OK | -
+Q4 triggers bit19 (5) y los previos intactos | OK | bit19_evento_requiere_pacientes,bit19_novedad_legacy_sync,bit56_guard_novedad,bit70_novedades_bloquear_traslado
+Q5 funciones: RPC invoker con EXECUTE solo authenticated; triggers sin EXECUTE de clientes | OK | -
+Q6 backfill: Novedades con vinculos = Novedades con animal_id (total debe ser IGUAL al P8 tras migrar; despues puede haber mas vinculos que Novedades) | OK | 17 vinculos / 12 Novedades
+Q7 espejo animal_id = primer Paciente en todas las Novedades | OK | 0
+Q8 huella de datos de Novedades (debe ser IGUAL al P16 si no hubo escrituras) | INFO | b02333227848cdc2588adba913b8455f
+Q9 huella de funciones previas (debe ser IGUAL al P17) | INFO | 68774b4ccb6c136b233e9e13b99ab463
+(14 rows)
+### 3c. reversion protegida cuando hay eventos nuevos
+PASS RB0 con eventos y causas la reversion se detiene sin perder datos
+PASS RB0b tabla puente y CHECK de ocho tipos intactos
+fixture limpio OK
+ayudantes OK
+migracion limpia OK
+### 4. compuertas de la migracion
+PASS G1 con JWT la migracion aborta
+PASS G2 reaplicar sobre una base ya migrada aborta sin cambios
+### 5. reversion y reaplicacion
+rollback: sin salida
+PASS RB1 la tabla puente y las funciones ya no existen
+PASS RB2 el respaldo conserva TODOS los vinculos (3)
+PASS RB2b el respaldo conserva las causas del hecho y las claves de reintento (Novedades con causa o clave)
+PASS RB3 las Novedades y el espejo animal_id quedan intactos
+PASS RB4 mismo total de Novedades (7)
+PASS RB5 triggers previos de novedades siguen (solo bit56 y bit70)
+PASS RB5b el CHECK restituido es el LITERAL original byte a byte y las 3 Novedades sin tipo siguen
+PASS RB6 el frontend antiguo sigue pudiendo escribir (INSERT con animal_id)
+PASS RB7 repetir la reversion aborta (nada que revertir)
+# G3: con una columna distinta de la esperada la migracion aborta sin crear nada
+PASS G3 columnas distintas: aborta
+PASS G3b no creo nada
+PASS G4 CHECK distinto aborta antes de crear objetos
+PASS G4b no creo tabla puente
+# G5: la PARAFRASIS anterior (IS NULL OR) tampoco se acepta: la compuerta exige la forma literal
+PASS G5 la paráfrasis IS NULL OR aborta
+PASS G5b no creo tabla puente
+PASS RA1 reaplicar la migracion tras la reversion
+PASS RA2 backfill: un vinculo por animal_id
+seccion B: ok
+PASS RA3 la SECCION B restituye exactamente los vinculos del respaldo (mismos pares y total)
+PASS RA4 la SECCION B restituye TODAS las causas (hecho y por Paciente, 0/0)
+### 6. POSTFLIGHT final
+control | resultado | dato
+Q1 tabla puente con RLS activa | OK | novedades_animales
+Q10 policies previas de novedades (debe ser IGUAL al P14) | INFO | 0fa206a6d61a60c252c1600d08001dda
+Q11 ningun Robo ni Fallecimiento activo sin Paciente | OK | 0
+Q12 CHECK de tipo validado con ocho valores (incluye Robo y Fallecimiento) | OK | CHECK ((tipo = ANY (ARRAY['clima'::text, 'infraestructura'::text, 'movimiento'::text, 'productivo'::text, 'trabajo'::text, 'otro'::text, 'robo'::text, 'fallecimiento'::text])))
+Q2 policies de la tabla puente = 4 (select, insert, update, delete) | OK | novedades_animales_delete:DELETE, novedades_animales_insert:INSERT, novedades_animales_select:SELECT, novedades_animales_update:UPDATE
+Q3 grants tabla puente: solo authenticated SELECT,INSERT,DELETE | OK | authenticated:DELETE,authenticated:INSERT,authenticated:SELECT
+Q3b unico privilegio de columna: UPDATE(causa) para authenticated | OK | authenticated:UPDATE:causa
+Q3c authenticated puede escribir las columnas nuevas de novedades_establecimiento (causa, client_request_id) | OK | -
+Q4 triggers bit19 (5) y los previos intactos | OK | bit19_evento_requiere_pacientes,bit19_novedad_legacy_sync,bit56_guard_novedad,bit70_novedades_bloquear_traslado
+Q5 funciones: RPC invoker con EXECUTE solo authenticated; triggers sin EXECUTE de clientes | OK | -
+Q6 backfill: Novedades con vinculos = Novedades con animal_id (total debe ser IGUAL al P8 tras migrar; despues puede haber mas vinculos que Novedades) | OK | 3 vinculos / 3 Novedades
+Q7 espejo animal_id = primer Paciente en todas las Novedades | OK | 0
+Q8 huella de datos de Novedades (debe ser IGUAL al P16 si no hubo escrituras) | INFO | 28af98b717ee8eb780f4a55568fc2173
+Q9 huella de funciones previas (debe ser IGUAL al P17) | INFO | 68774b4ccb6c136b233e9e13b99ab463
+(14 rows)

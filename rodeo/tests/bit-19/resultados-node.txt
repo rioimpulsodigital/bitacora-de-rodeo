@@ -1,0 +1,21 @@
+✔ normalizar quita tildes y mayúsculas (5.7148ms)
+✔ filtrarPacientes: por nombre, ID, sexo y pelaje (sin tildes); vacío = todos (2.7445ms)
+✔ detalleSecundario muestra solo datos reales (0.1597ms)
+✔ alternar agrega, quita y conserva el orden de elección (0.184ms)
+✔ alternar respeta el tope y no muta la entrada (0.7772ms)
+✔ validarSeleccion: Robo exige al menos un Paciente; otros tipos aceptan 0..N (0.2275ms)
+✔ pacientesDeNovedad: tabla puente ordenada; sin ella, espejo animal_id; sin nada, vacío (0.2881ms)
+✔ resumenPacientes compacta el listado (0.1796ms)
+✔ vinculadosFueraDelPool detecta Pacientes de otro establecimiento ya vinculados (0.2406ms)
+✔ BIT-19-02: Robo y Fallecimiento exigen Paciente; los demas tipos no (0.2435ms)
+✔ normalizarCausas: solo aplica a Fallecimiento; recorta; ignora vacios y Pacientes no seleccionados (0.2401ms)
+✔ normalizarCausas: tope de caracteres en el hecho y por Paciente (0.1241ms)
+✔ causasDeNovedad toma las causas propias de los vinculos leidos (0.1431ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 145.6232
