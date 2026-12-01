@@ -209,15 +209,52 @@ try {
   check('RPC por PostgREST con sesion real: reintento devuelve la misma Novedad', r2 === '[null,null,true]', r2);
   check('una sola Novedad Idempotente', psql("select count(*) from public.novedades_establecimiento where descripcion='Idempotente E2E19'") === '1');
 
-  // ---- Novedad general (sin Pacientes) y tipo Fallecimiento
+  // ---- Novedad general (sin Pacientes): sigue permitida
   await irA('#novedades/nueva');
   await waitFor("document.querySelectorAll('.nv-paciente').length===5");
-  check('alta general: requisito de Paciente oculto', (await ev("document.getElementById('pacientes-requisito').style.display")) === 'none');
+  check('alta general: requisito de Paciente oculto y campo causa oculto', (await ev("document.getElementById('pacientes-requisito').style.display==='none' && document.getElementById('campo-causa').style.display==='none'")) === true);
   check('tipos Robo y Fallecimiento disponibles', (await ev("[...document.querySelectorAll('#novedad-tipo option')].map(o=>o.value).filter(v=>v==='robo'||v==='fallecimiento').join(',')")) === 'robo,fallecimiento');
-  await ev("document.getElementById('novedad-tipo').value='fallecimiento';document.querySelector('textarea[name=descripcion]').value='Fallecimiento E2E19 sin paciente';true");
+  await ev("document.querySelector('textarea[name=descripcion]').value='General E2E19 sin pacientes';true");
   await ev("document.getElementById('form-novedad').requestSubmit()");
   await waitFor("location.hash==='#novedades'", 20000);
-  check('Fallecimiento con 0 Pacientes se guarda', psql("select count(*) from public.novedades_establecimiento where descripcion='Fallecimiento E2E19 sin paciente' and animal_id is null") === '1');
+  check('Novedad general sin Pacientes se guarda', psql("select count(*) from public.novedades_establecimiento where descripcion='General E2E19 sin pacientes' and animal_id is null") === '1');
+
+  // ---- BIT-19-02: Fallecimiento (Pacientes obligatorios, causa opcional del hecho y por Paciente)
+  await irA('#novedades/nueva');
+  await waitFor("document.querySelectorAll('.nv-paciente').length===5");
+  await ev("(()=>{const s=document.getElementById('novedad-tipo');s.value='fallecimiento';s.dispatchEvent(new Event('change'))})()");
+  check('Fallecimiento: requisito «al menos uno» y campo causa visibles', (await ev("document.getElementById('pacientes-requisito').style.display!=='none' && document.getElementById('campo-causa').style.display!=='none'")) === true);
+  await ev("document.querySelector('textarea[name=descripcion]').value='Fallecimiento E2E19 dos equinos';true");
+  await ev("document.getElementById('form-novedad').requestSubmit()");
+  await sleep(500);
+  const errF = await ev("document.getElementById('form-error').textContent");
+  check('Fallecimiento sin Pacientes: se rechaza con mensaje propio', /Fallecimiento requiere/.test(errF), errF);
+  check('nada persistido tras el rechazo', psql("select count(*) from public.novedades_establecimiento where descripcion like 'Fallecimiento E2E19%'") === '0');
+  await tocar('E2E19 Sol');
+  check('con 1 Paciente no se ofrece causa por Paciente', (await ev("document.querySelectorAll('[data-causa-paciente]').length")) === 0);
+  await tocar('E2E19 Luna');
+  check('con 2 Pacientes aparece «Causa distinta por Paciente (opcional)»', (await ev("document.querySelectorAll('[data-causa-paciente]').length")) === 2);
+  await ev("document.querySelector('textarea[name=causa]').value='  Causa desconocida  ';(()=>{const i=document.querySelector('[data-causa-paciente]:last-of-type')||[...document.querySelectorAll('[data-causa-paciente]')].pop();i.value='Posible cólico';i.dispatchEvent(new Event('input'))})()");
+  await ev("document.getElementById('selector-pacientes').scrollIntoView()"); await sleep(300);
+  await foto('06-formulario-fallecimiento');
+  await ev("document.getElementById('form-novedad').requestSubmit()");
+  await waitFor("location.hash==='#novedades'", 20000);
+  const nF = psql("select id from public.novedades_establecimiento where descripcion='Fallecimiento E2E19 dos equinos'");
+  check('Fallecimiento creado: una Novedad, 2 vinculos, causa del hecho recortada', psql(`select causa||'/'||(select count(*) from public.novedades_animales where novedad_id='${nF}') from public.novedades_establecimiento where id='${nF}'`) === 'Causa desconocida/2');
+  check('causa propia guardada solo para el Paciente que la indico', psql(`select string_agg(coalesce(v.causa,'-'), ',' order by v.orden) from public.novedades_animales v where v.novedad_id='${nF}'`).split(',').filter((x) => x !== '-').length === 1);
+  await irA(`#novedades/ver/${nF}`);
+  await waitFor("document.querySelectorAll('.nv-paciente-lectura').length===2");
+  const detF = await ev("document.getElementById('rodeo-content').innerText");
+  check('detalle muestra la causa del hecho y la causa propia', /Causa desconocida/.test(detF) && /Causa: Posible cólico/.test(detF), detF.slice(0, 200));
+  await foto('07-detalle-fallecimiento');
+  await irA(`#novedades/editar/${nF}`);
+  await waitFor("document.querySelectorAll('.nv-paciente').length===5");
+  check('edicion: causa y causa por Paciente precargadas', (await ev("document.querySelector('textarea[name=causa]').value")) === 'Causa desconocida' && (await ev("[...document.querySelectorAll('[data-causa-paciente]')].some(i=>i.value==='Posible cólico')")) === true);
+  await ev("(()=>{const s=document.getElementById('novedad-tipo');s.value='otro';s.dispatchEvent(new Event('change'))})()");
+  check('cambiar a otro tipo oculta la causa', (await ev("document.getElementById('campo-causa').style.display")) === 'none');
+  await ev("document.getElementById('form-novedad').requestSubmit()");
+  await waitFor("location.hash==='#novedades'", 20000);
+  check('al dejar de ser Fallecimiento se limpian las causas y los vinculos se conservan', psql(`select (causa is null)||'/'||(select count(*)||':'||bool_and(causa is null) from public.novedades_animales where novedad_id='${nF}') from public.novedades_establecimiento where id='${nF}'`) === 'true/2:true');
 
   // ---- Seguridad por rol en el navegador: OPERADOR no ve la Novedad de otra autora para editar
   check('sin solicitudes a Supabase remoto', remotas.length === 0, remotas.join(','));

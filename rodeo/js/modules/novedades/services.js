@@ -47,7 +47,8 @@ export async function listNovedades(establecimientoId, { multi = false } = {}) {
 }
 
 const CAMPOS_DETALLE = 'id, fecha, hora, tipo, descripcion, precipitacion_mm, visita_id, animal_id, lote_id, establecimiento_id, created_by, animales(id, nombre, numero_identificacion, especie), lotes(id, nombre), visitas(id, fecha, tipo)';
-const EMBED_VINCULOS_DETALLE = ', novedades_animales(orden, animal_id, animales(id, nombre, numero_identificacion, especie, sexo, pelaje, foto_path))';
+// `causa` (BIT-19-02) solo existe con la base migrada: se pide junto con la tabla puente.
+const EMBED_VINCULOS_DETALLE = ', causa, novedades_animales(orden, animal_id, causa, animales(id, nombre, numero_identificacion, especie, sexo, pelaje, foto_path))';
 
 export async function getNovedad(id, { multi = false } = {}) {
   const { data, error } = await supabase
@@ -103,7 +104,7 @@ export async function getFotosFirmadas(paths) {
 }
 
 // ── Escritura multi-Paciente (BIT-19): UNA llamada atómica; la base valida mismo establecimiento, duplicados y la regla del Robo.
-export async function crearNovedadMulti(campos, animalesIds, requestId) {
+export async function crearNovedadMulti(campos, animalesIds, requestId, { causa = '', causas = {} } = {}) {
   const { data, error } = await supabase.rpc('crear_novedad_multi', {
     p_establecimiento_id: campos.establecimiento_id,
     p_fecha: campos.fecha,
@@ -115,12 +116,14 @@ export async function crearNovedadMulti(campos, animalesIds, requestId) {
     p_lote_id: campos.lote_id || null,
     p_animales: animalesIds,
     p_client_request_id: requestId || null,
+    p_causa: causa || null,
+    p_causas: Object.keys(causas).length ? causas : null,
   });
   if (error) throw error;
   return { id: data };
 }
 
-export async function actualizarNovedadMulti(id, campos, animalesIds) {
+export async function actualizarNovedadMulti(id, campos, animalesIds, { causa = '', causas = {} } = {}) {
   const { error } = await supabase.rpc('actualizar_novedad_multi', {
     p_id: id,
     p_fecha: campos.fecha,
@@ -131,6 +134,8 @@ export async function actualizarNovedadMulti(id, campos, animalesIds) {
     p_visita_id: campos.visita_id || null,
     p_lote_id: campos.lote_id || null,
     p_animales: animalesIds,
+    p_causa: causa || null,
+    p_causas: Object.keys(causas).length ? causas : null,
   });
   if (error) throw error;
 }

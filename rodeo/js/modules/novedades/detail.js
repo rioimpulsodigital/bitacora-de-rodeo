@@ -7,7 +7,7 @@
 import { getNovedad, tipoLabel, soportaMultiPaciente, getFotosFirmadas } from './services.js';
 import { escapeHtml } from '../../dashboard.js';
 import { etiquetaPaciente } from '../../services/paciente-label.js';
-import { pacientesDeNovedad, detalleSecundario } from './seleccion.js';
+import { pacientesDeNovedad, detalleSecundario, causasDeNovedad } from './seleccion.js';
 import { bloquearSiEsAjeno } from '../../services/contexto.js';
 import { puedeEditarNovedad } from '../../services/permisos.js';
 
@@ -21,7 +21,7 @@ function campo(etiqueta, valor, { vacio = 'No informado' } = {}) {
 }
 
 // BIT-19: Pacientes de la Novedad (0..N), con foto principal cuando existe.
-function seccionPacientes(pacientes) {
+function seccionPacientes(pacientes, causas = {}) {
   if (!pacientes.length) {
     return `<div class="rodeo-ficha-campo"><span class="form-label">Pacientes</span><div class="rodeo-ficha-vacio">Sin Pacientes asociados</div></div>`;
   }
@@ -29,6 +29,7 @@ function seccionPacientes(pacientes) {
       <span class="nv-paciente-foto" data-foto="${escapeHtml(a.foto_path ?? '')}"><span class="nv-paciente-sinfoto" aria-hidden="true">🐴</span></span>
       <span class="nv-paciente-nombre">${escapeHtml(etiquetaPaciente(a))}</span>
       ${detalleSecundario(a) ? `<span class="nv-paciente-detalle">${escapeHtml(detalleSecundario(a))}</span>` : ''}
+      ${causas[a.id] ? `<span class="nv-paciente-detalle">Causa: ${escapeHtml(causas[a.id])}</span>` : ''}
     </a>`).join('');
   return `<div class="rodeo-ficha-campo"><span class="form-label">Pacientes (${pacientes.length})</span><div class="nv-sel-grid">${items}</div></div>`;
 }
@@ -84,7 +85,8 @@ export async function mountNovedadDetail(contenedor, ctx, id) {
         ${campo('Visita relacionada', novedad.visitas ? `${novedad.visitas.fecha} — ${novedad.visitas.tipo}` : null, { vacio: 'Sin visita asociada' })}
       </div>
       <div class="rodeo-ficha-campo"><span class="form-label">Descripción</span><div style="white-space:pre-wrap">${escapeHtml(novedad.descripcion)}</div></div>
-      ${multi ? seccionPacientes(pacientesDeNovedad(novedad)) : ''}
+      ${multi && novedad.tipo === 'fallecimiento' ? campo('Causa', novedad.causa, { vacio: 'No informada' }) : ''}
+      ${multi ? seccionPacientes(pacientesDeNovedad(novedad), causasDeNovedad(novedad)) : ''}
 
       <div class="rodeo-form-acciones" style="margin-top:16px">
         <a href="#novedades" class="rodeo-link-btn" style="margin-left:0">Volver al listado</a>

@@ -14,24 +14,30 @@ BEGIN;
 DO $g$ BEGIN
   IF current_user <> 'postgres' OR auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'BIT-19 rollback: ejecutar como postgres sin JWT'; END IF;
   IF to_regclass('public.novedades_animales') IS NULL THEN RAISE EXCEPTION 'BIT-19 rollback: no hay nada que revertir'; END IF;
-  IF to_regclass('public.bit19_respaldo_vinculos') IS NOT NULL THEN RAISE EXCEPTION 'BIT-19 rollback: ya existe el respaldo; revisarlo antes de repetir'; END IF;
+  IF to_regclass('public.bit19_respaldo_vinculos') IS NOT NULL OR to_regclass('public.bit19_respaldo_novedades') IS NOT NULL THEN RAISE EXCEPTION 'BIT-19 rollback: ya existe el respaldo; revisarlo antes de repetir'; END IF;
 END $g$;
 
 CREATE TABLE public.bit19_respaldo_vinculos AS TABLE public.novedades_animales;
 REVOKE ALL ON public.bit19_respaldo_vinculos FROM PUBLIC, anon, authenticated, service_role;
+-- La causa del hecho y las claves de reintento viven en columnas de novedades_establecimiento que se eliminan: se respaldan.
+CREATE TABLE public.bit19_respaldo_novedades AS
+  SELECT id, causa, client_request_id FROM public.novedades_establecimiento WHERE causa IS NOT NULL OR client_request_id IS NOT NULL;
+REVOKE ALL ON public.bit19_respaldo_novedades FROM PUBLIC, anon, authenticated, service_role;
 
-DROP TRIGGER bit19_robo_requiere_pacientes_del ON public.novedades_animales;
-DROP TRIGGER bit19_robo_requiere_pacientes ON public.novedades_establecimiento;
+DROP TRIGGER bit19_evento_requiere_pacientes_del ON public.novedades_animales;
+DROP TRIGGER bit19_evento_requiere_pacientes ON public.novedades_establecimiento;
 DROP TRIGGER bit19_novedad_legacy_sync ON public.novedades_establecimiento;
 DROP TABLE public.novedades_animales;   -- elimina tambien sus triggers, indices y policies
-DROP FUNCTION public.crear_novedad_multi(uuid,date,time,text,text,numeric,uuid,uuid,uuid[],uuid);
-DROP FUNCTION public.actualizar_novedad_multi(uuid,date,time,text,text,numeric,uuid,uuid,uuid[]);
+DROP FUNCTION public.crear_novedad_multi(uuid,date,time,text,text,numeric,uuid,uuid,uuid[],uuid,text,jsonb);
+DROP FUNCTION public.actualizar_novedad_multi(uuid,date,time,text,text,numeric,uuid,uuid,uuid[],text,jsonb);
+DROP FUNCTION public.bit19_validar_causas(text,uuid[],text,jsonb);
 DROP FUNCTION public.bit19_vinculo_validar();
 DROP FUNCTION public.bit19_vinculo_sincronizar();
 DROP FUNCTION public.bit19_novedad_legacy_sync();
-DROP FUNCTION public.bit19_exigir_pacientes_robo();
+DROP FUNCTION public.bit19_exigir_pacientes_evento();
 DROP INDEX public.novedades_client_request_uk;
 ALTER TABLE public.novedades_establecimiento DROP COLUMN client_request_id;
+ALTER TABLE public.novedades_establecimiento DROP COLUMN causa;   -- (su CHECK se elimina con la columna)
 
 DO $v$ BEGIN
   IF to_regclass('public.novedades_animales') IS NOT NULL
@@ -53,5 +59,9 @@ COMMIT;
 --      AND NOT EXISTS (SELECT 1 FROM public.novedades_animales v WHERE v.novedad_id = r.novedad_id AND v.animal_id = r.animal_id)
 --      AND r.orden > 1;
 -- ALTER TABLE public.novedades_animales ENABLE TRIGGER bit19_vinculo_validar;
+-- -- Causas: por Paciente (vinculos ya presentes) y del hecho (columna recreada por la migracion).
+-- UPDATE public.novedades_animales v SET causa = r.causa FROM public.bit19_respaldo_vinculos r
+--  WHERE v.novedad_id = r.novedad_id AND v.animal_id = r.animal_id AND r.causa IS NOT NULL AND v.causa IS DISTINCT FROM r.causa;
+-- UPDATE public.novedades_establecimiento n SET causa = r.causa FROM public.bit19_respaldo_novedades r WHERE n.id = r.id AND r.causa IS NOT NULL;
 -- COMMIT;
--- (El respaldo se elimina solo con instruccion expresa: DROP TABLE public.bit19_respaldo_vinculos;)
+-- (Los respaldos se eliminan solo con instruccion expresa: DROP TABLE public.bit19_respaldo_vinculos, public.bit19_respaldo_novedades;)

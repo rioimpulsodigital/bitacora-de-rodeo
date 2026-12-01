@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   normalizar, detalleSecundario, filtrarPacientes, alternar, validarSeleccion,
   pacientesDeNovedad, resumenPacientes, vinculadosFueraDelPool, MAX_PACIENTES,
+  normalizarCausas, causasDeNovedad, MAX_CAUSA, TIPOS_QUE_EXIGEN_PACIENTE,
 } from '../js/modules/novedades/seleccion.js';
 
 const etiqueta = (a) => a.nombre ? (a.numero_identificacion ? `${a.nombre} · ID ${a.numero_identificacion}` : a.nombre) : `ID ${a.numero_identificacion}`;
@@ -55,7 +56,8 @@ test('validarSeleccion: Robo exige al menos un Paciente; otros tipos aceptan 0..
   assert.match(validarSeleccion({ tipo: 'robo', seleccionados: [] }), /Robo requiere/);
   assert.equal(validarSeleccion({ tipo: 'robo', seleccionados: ['a1'] }), null);
   assert.equal(validarSeleccion({ tipo: 'otro', seleccionados: [] }), null);
-  assert.equal(validarSeleccion({ tipo: 'fallecimiento', seleccionados: [] }), null);
+  assert.match(validarSeleccion({ tipo: 'fallecimiento', seleccionados: [] }), /Fallecimiento requiere/); // BIT-19-02
+  assert.equal(validarSeleccion({ tipo: 'fallecimiento', seleccionados: ['a1', 'a2'] }), null);
   assert.equal(validarSeleccion({ tipo: '', seleccionados: ['a1', 'a2'] }), null);
   assert.match(validarSeleccion({ tipo: 'otro', seleccionados: ['a1', 'a1'] }), /repetidos/);
   assert.match(validarSeleccion({ tipo: 'otro', seleccionados: Array.from({ length: MAX_PACIENTES + 1 }, (_, i) => `x${i}`) }), /Máximo/);
@@ -82,4 +84,30 @@ test('vinculadosFueraDelPool detecta Pacientes de otro establecimiento ya vincul
   const pool = [P[0], P[1]];
   assert.deepEqual(vinculadosFueraDelPool(pool, [P[0], P[2]]).map((a) => a.id), ['a3']);
   assert.deepEqual(vinculadosFueraDelPool(pool, [P[0]]), []);
+});
+
+test('BIT-19-02: Robo y Fallecimiento exigen Paciente; los demas tipos no', () => {
+  assert.deepEqual(TIPOS_QUE_EXIGEN_PACIENTE, ['robo', 'fallecimiento']);
+  for (const tipo of ['clima', 'otro', 'trabajo', '']) assert.equal(validarSeleccion({ tipo, seleccionados: [] }), null);
+});
+
+test('normalizarCausas: solo aplica a Fallecimiento; recorta; ignora vacios y Pacientes no seleccionados', () => {
+  const r = normalizarCausas({ tipo: 'fallecimiento', seleccionados: ['a1', 'a2'], causa: '  Cólico  ',
+    causasPorPaciente: { a1: '  ', a2: ' Traumatismo ', a9: 'de otro' } });
+  assert.deepEqual(r, { causa: 'Cólico', causas: { a2: 'Traumatismo' }, error: null });
+  assert.deepEqual(normalizarCausas({ tipo: 'robo', seleccionados: ['a1'], causa: 'x', causasPorPaciente: { a1: 'y' } }), { causa: '', causas: {}, error: null });
+  assert.deepEqual(normalizarCausas({ tipo: 'fallecimiento', seleccionados: ['a1'] }), { causa: '', causas: {}, error: null });
+});
+
+test('normalizarCausas: tope de caracteres en el hecho y por Paciente', () => {
+  const larga = 'x'.repeat(MAX_CAUSA + 1);
+  assert.match(normalizarCausas({ tipo: 'fallecimiento', seleccionados: ['a1'], causa: larga }).error, /500/);
+  assert.match(normalizarCausas({ tipo: 'fallecimiento', seleccionados: ['a1'], causasPorPaciente: { a1: larga } }).error, /500/);
+  assert.equal(normalizarCausas({ tipo: 'fallecimiento', seleccionados: ['a1'], causa: 'x'.repeat(MAX_CAUSA) }).error, null);
+});
+
+test('causasDeNovedad toma las causas propias de los vinculos leidos', () => {
+  assert.deepEqual(causasDeNovedad({ novedades_animales: [{ animal_id: 'a1', causa: null }, { animal_id: 'a2', causa: 'Vejez' }] }), { a2: 'Vejez' });
+  assert.deepEqual(causasDeNovedad(null), {});
+  assert.deepEqual(causasDeNovedad({}), {});
 });

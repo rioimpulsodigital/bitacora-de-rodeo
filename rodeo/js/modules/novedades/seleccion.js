@@ -2,7 +2,9 @@
 // Se separa del selector visual para poder probarla con `node --test` sin navegador.
 
 export const MAX_PACIENTES = 100; // mismo tope que la RPC crear/actualizar_novedad_multi
-export const TIPOS_QUE_EXIGEN_PACIENTE = ['robo'];
+export const TIPOS_QUE_EXIGEN_PACIENTE = ['robo', 'fallecimiento']; // BIT-19-02: requisito aprobado de Fallecimiento
+export const MAX_CAUSA = 500; // mismo tope que la base (columna causa)
+export const TIPO_CON_CAUSA = 'fallecimiento';
 
 // Minúsculas y sin tildes: «alazán» se encuentra buscando «alazan».
 export function normalizar(texto) {
@@ -39,9 +41,33 @@ export function validarSeleccion({ tipo, seleccionados }) {
   if (new Set(seleccionados).size !== seleccionados.length) return 'Hay Pacientes repetidos en la selección.';
   if (seleccionados.length > MAX_PACIENTES) return `Máximo ${MAX_PACIENTES} Pacientes por Novedad.`;
   if (TIPOS_QUE_EXIGEN_PACIENTE.includes(tipo) && seleccionados.length === 0) {
-    return 'Un Robo requiere seleccionar al menos un Paciente.';
+    return `Un ${tipo === 'robo' ? 'Robo' : 'Fallecimiento'} requiere seleccionar al menos un Paciente.`;
   }
   return null;
+}
+
+// BIT-19-02: causa opcional (no se exige diagnóstico). Devuelve { causa, causas, error }:
+//  - causa: texto del hecho recortado, o '' si no hay (y siempre '' fuera de Fallecimiento);
+//  - causas: objeto { idPaciente: texto } solo con los Pacientes SELECCIONADOS que tienen una causa propia no vacía.
+export function normalizarCausas({ tipo, seleccionados, causa = '', causasPorPaciente = {} }) {
+  if (tipo !== TIPO_CON_CAUSA) return { causa: '', causas: {}, error: null };
+  const hecho = String(causa ?? '').trim();
+  if (hecho.length > MAX_CAUSA) return { causa: hecho, causas: {}, error: `La causa admite hasta ${MAX_CAUSA} caracteres.` };
+  const causas = {};
+  for (const id of seleccionados) {
+    const texto = String(causasPorPaciente[id] ?? '').trim();
+    if (!texto) continue;
+    if (texto.length > MAX_CAUSA) return { causa: hecho, causas: {}, error: `La causa de un Paciente admite hasta ${MAX_CAUSA} caracteres.` };
+    causas[id] = texto;
+  }
+  return { causa: hecho, causas, error: null };
+}
+
+// Causas propias ya guardadas, como mapa { idPaciente: texto } a partir de los vínculos leídos de la base.
+export function causasDeNovedad(novedad) {
+  const mapa = {};
+  for (const v of novedad?.novedades_animales ?? []) if (v?.causa && v.animal_id) mapa[v.animal_id] = v.causa;
+  return mapa;
 }
 
 // Pacientes vinculados a una Novedad leída de la base, en el orden en que se eligieron.

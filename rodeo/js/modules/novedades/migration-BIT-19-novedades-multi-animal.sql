@@ -10,10 +10,13 @@
 --  * Compatibilidad con escritores antiguos (animal_id directo): trigger de sincronizacion. Si la Novedad ya tiene
 --    varios Pacientes, un UPDATE directo de animal_id se RECHAZA (no hay divergencia silenciosa).
 --  * Integridad: el Paciente debe pertenecer, AL VINCULARSE, al mismo establecimiento de la Novedad (los vinculos
---    historicos no se revalidan: un Paciente trasladado conserva su historia). Un Robo activo exige >= 1 Paciente.
+--    historicos no se revalidan: un Paciente trasladado conserva su historia). Un Robo o un Fallecimiento activo exige >= 1 Paciente (BIT-19-02).
 --  * No cambia permisos vigentes: el Asistente solo puede AGREGAR (una Novedad nueva con sus Pacientes en la misma
 --    transaccion); no edita ni borra lo persistido. Cuentas inactivas sin acceso (tiene_acceso_establecimiento).
---  * No modifica funciones ni policies existentes. Solo AGREGA: 1 columna, 1 tabla, 3 policies, 6 funciones, 5 triggers.
+--  * Fallecimiento (BIT-19-02, requisitos aprobados): Pacientes obligatorios (>=1), mismo establecimiento; fecha y descripcion
+--    obligatorias (campos existentes); `causa` opcional del hecho y `causa` opcional POR Paciente cuando difiere (sin diagnostico
+--    obligatorio); actor automatico (created_by). No cambia el estado operativo ni el conteo de animales (BIT-38/BIT-72).
+--  * No modifica funciones ni policies existentes. Solo AGREGA: 2 columnas (novedades), 1 tabla, 4 policies, 7 funciones, 5 triggers.
 --  * Backfill: un vinculo por cada animal_id historico (activas y en Papelera), sin validar establecimiento.
 
 BEGIN;
@@ -31,8 +34,8 @@ BEGIN
     RAISE EXCEPTION 'BIT-19: public.novedades_animales ya existe; nada que aplicar';
   END IF;
   IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public'
-             AND table_name='novedades_establecimiento' AND column_name='client_request_id') THEN
-    RAISE EXCEPTION 'BIT-19: client_request_id ya existe';
+             AND table_name='novedades_establecimiento' AND column_name IN ('client_request_id','causa')) THEN
+    RAISE EXCEPTION 'BIT-19: client_request_id o causa ya existe';
   END IF;
   IF to_regprocedure('public.get_mi_rol()') IS NULL
      OR to_regprocedure('public.tiene_acceso_establecimiento(uuid)') IS NULL THEN
@@ -40,8 +43,11 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace='public'::regnamespace
              AND proname IN ('crear_novedad_multi','actualizar_novedad_multi','bit19_vinculo_validar',
-                             'bit19_vinculo_sincronizar','bit19_novedad_legacy_sync','bit19_exigir_pacientes_robo')) THEN
+                             'bit19_vinculo_sincronizar','bit19_novedad_legacy_sync','bit19_exigir_pacientes_evento','bit19_validar_causas')) THEN
     RAISE EXCEPTION 'BIT-19: ya existen funciones bit19/multi';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.novedades_establecimiento n WHERE n.tipo IN ('robo','fallecimiento') AND n.deleted_at IS NULL AND n.animal_id IS NULL) THEN
+    RAISE EXCEPTION 'BIT-19: hay Novedades robo/fallecimiento activas sin Paciente; escalar antes de aplicar';
   END IF;
   IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='novedades_establecimiento'
         AND column_name IN ('id','establecimiento_id','fecha','hora','tipo','descripcion','precipitacion_mm','visita_id',
@@ -51,6 +57,9 @@ END $g$;
 
 -- 1) Columna de idempotencia (aditiva, nullable). Una clave por autor.
 ALTER TABLE public.novedades_establecimiento ADD COLUMN client_request_id uuid;
+-- BIT-19-02: causa del hecho (opcional; solo se usa en Fallecimiento). Texto libre acotado: no exige diagnostico.
+ALTER TABLE public.novedades_establecimiento ADD COLUMN causa text;
+ALTER TABLE public.novedades_establecimiento ADD CONSTRAINT novedades_causa_largo CHECK (causa IS NULL OR char_length(causa) <= 500);
 CREATE UNIQUE INDEX novedades_client_request_uk
   ON public.novedades_establecimiento (created_by, client_request_id) WHERE client_request_id IS NOT NULL;
 
@@ -64,6 +73,7 @@ CREATE TABLE public.novedades_animales (
   animal_id          uuid        NOT NULL REFERENCES public.animales(id),
   establecimiento_id uuid        NOT NULL REFERENCES public.establecimientos(id),
   orden              integer     NOT NULL,
+  causa              text        CHECK (causa IS NULL OR char_length(causa) <= 500),  -- BIT-19-02: causa propia de este Paciente si difiere
   created_by         uuid        DEFAULT auth.uid(),
   created_at         timestamptz NOT NULL DEFAULT now(),
   UNIQUE (novedad_id, animal_id),
@@ -87,7 +97,13 @@ CREATE FUNCTION public.bit19_vinculo_validar() RETURNS trigger
 DECLARE v_est uuid; v_del timestamptz; v_est_animal uuid;
 BEGIN
   IF TG_OP = 'UPDATE' THEN
-    RAISE EXCEPTION 'Los vinculos Novedad-Paciente no se modifican; se agregan o se quitan' USING ERRCODE = '42501';
+    -- Los vinculos se agregan o se quitan; lo unico editable es la causa propia del Paciente.
+    IF NEW.id IS DISTINCT FROM OLD.id OR NEW.novedad_id IS DISTINCT FROM OLD.novedad_id OR NEW.animal_id IS DISTINCT FROM OLD.animal_id
+       OR NEW.establecimiento_id IS DISTINCT FROM OLD.establecimiento_id OR NEW.orden IS DISTINCT FROM OLD.orden
+       OR NEW.created_by IS DISTINCT FROM OLD.created_by OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+      RAISE EXCEPTION 'Los vinculos Novedad-Paciente no se modifican; se agregan o se quitan (solo la causa es editable)' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
   END IF;
   SELECT n.establecimiento_id, n.deleted_at INTO v_est, v_del
     FROM public.novedades_establecimiento n WHERE n.id = NEW.novedad_id FOR NO KEY UPDATE;
@@ -146,16 +162,16 @@ BEGIN
   RETURN NULL;
 END $f$;
 
--- 4d) Un Robo activo exige al menos un Paciente (se comprueba al COMMIT, para permitir la escritura atomica).
-CREATE FUNCTION public.bit19_exigir_pacientes_robo() RETURNS trigger
+-- 4d) Un Robo o un Fallecimiento activo exige al menos un Paciente (se comprueba al COMMIT, para permitir la escritura atomica).
+CREATE FUNCTION public.bit19_exigir_pacientes_evento() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' AS $f$
 DECLARE v_id uuid; v_tipo text; v_del timestamptz;
 BEGIN
   IF TG_TABLE_NAME = 'novedades_animales' THEN v_id := OLD.novedad_id; ELSE v_id := NEW.id; END IF;
   SELECT n.tipo, n.deleted_at INTO v_tipo, v_del FROM public.novedades_establecimiento n WHERE n.id = v_id;
-  IF FOUND AND v_tipo = 'robo' AND v_del IS NULL
+  IF FOUND AND v_tipo IN ('robo','fallecimiento') AND v_del IS NULL
      AND NOT EXISTS (SELECT 1 FROM public.novedades_animales v WHERE v.novedad_id = v_id) THEN
-    RAISE EXCEPTION 'Un Robo requiere al menos un Paciente' USING ERRCODE = '23514';
+    RAISE EXCEPTION 'Un % requiere al menos un Paciente', CASE v_tipo WHEN 'robo' THEN 'Robo' ELSE 'Fallecimiento' END USING ERRCODE = '23514';
   END IF;
   RETURN NULL;
 END $f$;
@@ -167,15 +183,16 @@ CREATE TRIGGER bit19_vinculo_sincronizar AFTER INSERT OR DELETE ON public.noveda
   FOR EACH ROW EXECUTE FUNCTION public.bit19_vinculo_sincronizar();
 CREATE TRIGGER bit19_novedad_legacy_sync AFTER INSERT OR UPDATE OF animal_id ON public.novedades_establecimiento
   FOR EACH ROW EXECUTE FUNCTION public.bit19_novedad_legacy_sync();
-CREATE CONSTRAINT TRIGGER bit19_robo_requiere_pacientes AFTER INSERT OR UPDATE OF tipo, deleted_at ON public.novedades_establecimiento
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.bit19_exigir_pacientes_robo();
-CREATE CONSTRAINT TRIGGER bit19_robo_requiere_pacientes_del AFTER DELETE ON public.novedades_animales
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.bit19_exigir_pacientes_robo();
+CREATE CONSTRAINT TRIGGER bit19_evento_requiere_pacientes AFTER INSERT OR UPDATE OF tipo, deleted_at ON public.novedades_establecimiento
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.bit19_exigir_pacientes_evento();
+CREATE CONSTRAINT TRIGGER bit19_evento_requiere_pacientes_del AFTER DELETE ON public.novedades_animales
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.bit19_exigir_pacientes_evento();
 
 -- 6) RLS y permisos (convencion BIT-59: GRANT explicitos minimos; anon sin acceso).
 ALTER TABLE public.novedades_animales ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.novedades_animales FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT, DELETE ON public.novedades_animales TO authenticated;
+GRANT UPDATE (causa) ON public.novedades_animales TO authenticated;   -- BIT-19-02: unica columna editable
 
 CREATE POLICY novedades_animales_select ON public.novedades_animales FOR SELECT TO authenticated
   USING (public.tiene_acceso_establecimiento(establecimiento_id)
@@ -199,11 +216,45 @@ CREATE POLICY novedades_animales_delete ON public.novedades_animales FOR DELETE 
                  WHERE n.id = novedad_id AND n.deleted_at IS NULL
                    AND (n.created_by = auth.uid() OR public.get_mi_rol() IN ('ADMINISTRADOR','PROFESIONAL'))));
 
+CREATE POLICY novedades_animales_update ON public.novedades_animales FOR UPDATE TO authenticated
+  USING (
+    public.tiene_acceso_establecimiento(establecimiento_id)
+    AND public.get_mi_rol() <> 'ASISTENTE_VETERINARIO'
+    AND EXISTS (SELECT 1 FROM public.novedades_establecimiento n
+                 WHERE n.id = novedad_id AND n.deleted_at IS NULL
+                   AND (n.created_by = auth.uid() OR public.get_mi_rol() IN ('ADMINISTRADOR','PROFESIONAL'))))
+  WITH CHECK (
+    public.tiene_acceso_establecimiento(establecimiento_id)
+    AND public.get_mi_rol() <> 'ASISTENTE_VETERINARIO'
+    AND EXISTS (SELECT 1 FROM public.novedades_establecimiento n
+                 WHERE n.id = novedad_id AND n.deleted_at IS NULL
+                   AND (n.created_by = auth.uid() OR public.get_mi_rol() IN ('ADMINISTRADOR','PROFESIONAL'))));
+
 -- 7) RPC atomicas (SECURITY INVOKER: las policies vigentes de novedades siguen siendo la autoridad).
+-- Validacion comun de la causa por Paciente: jsonb objeto { "<uuid del Paciente>": "texto" } con claves dentro de la seleccion.
+CREATE FUNCTION public.bit19_validar_causas(p_tipo text, p_animales uuid[], p_causa text, p_causas jsonb) RETURNS void
+ LANGUAGE plpgsql IMMUTABLE SET search_path TO 'pg_catalog', 'pg_temp' AS $f$
+DECLARE v_k text;
+BEGIN
+  IF p_causa IS NOT NULL AND char_length(btrim(p_causa)) > 500 THEN
+    RAISE EXCEPTION 'La causa admite hasta 500 caracteres' USING ERRCODE = '22023'; END IF;
+  IF p_causas IS NULL OR p_causas = '{}'::jsonb THEN RETURN; END IF;
+  IF jsonb_typeof(p_causas) <> 'object' THEN
+    RAISE EXCEPTION 'Las causas por Paciente deben enviarse como objeto' USING ERRCODE = '22023'; END IF;
+  IF p_tipo IS DISTINCT FROM 'fallecimiento' THEN
+    RAISE EXCEPTION 'La causa por Paciente solo aplica a Fallecimiento' USING ERRCODE = '22023'; END IF;
+  FOR v_k IN SELECT jsonb_object_keys(p_causas) LOOP
+    IF v_k !~ '^[0-9a-fA-F-]{36}$' OR NOT (v_k::uuid = ANY (coalesce(p_animales, '{}'::uuid[]))) THEN
+      RAISE EXCEPTION 'Causa para un Paciente que no esta en la seleccion' USING ERRCODE = '22023'; END IF;
+    IF jsonb_typeof(p_causas -> v_k) NOT IN ('string','null') OR char_length(btrim(coalesce(p_causas ->> v_k, ''))) > 500 THEN
+      RAISE EXCEPTION 'La causa admite hasta 500 caracteres de texto' USING ERRCODE = '22023'; END IF;
+  END LOOP;
+END $f$;
+
 CREATE FUNCTION public.crear_novedad_multi(
   p_establecimiento_id uuid, p_fecha date, p_hora time, p_tipo text, p_descripcion text,
   p_precipitacion_mm numeric, p_visita_id uuid, p_lote_id uuid, p_animales uuid[],
-  p_client_request_id uuid DEFAULT NULL) RETURNS uuid
+  p_client_request_id uuid DEFAULT NULL, p_causa text DEFAULT NULL, p_causas jsonb DEFAULT NULL) RETURNS uuid
  LANGUAGE plpgsql SET search_path TO 'pg_catalog', 'pg_temp' AS $f$
 DECLARE v_animales uuid[] := coalesce(p_animales, '{}'::uuid[]); v_id uuid; v_a uuid;
 BEGIN
@@ -218,14 +269,17 @@ BEGIN
     RAISE EXCEPTION 'Maximo 100 Pacientes por Novedad' USING ERRCODE = '22023'; END IF;
   IF (SELECT count(DISTINCT x) FROM unnest(v_animales) x) <> coalesce(array_length(v_animales, 1), 0) THEN
     RAISE EXCEPTION 'Paciente duplicado en la seleccion' USING ERRCODE = '23505'; END IF;
-  IF p_tipo = 'robo' AND coalesce(array_length(v_animales, 1), 0) = 0 THEN
-    RAISE EXCEPTION 'Un Robo requiere al menos un Paciente' USING ERRCODE = '23514'; END IF;
+  IF p_tipo IN ('robo', 'fallecimiento') AND coalesce(array_length(v_animales, 1), 0) = 0 THEN
+    RAISE EXCEPTION 'Un % requiere al menos un Paciente', CASE p_tipo WHEN 'robo' THEN 'Robo' ELSE 'Fallecimiento' END
+      USING ERRCODE = '23514'; END IF;
+  PERFORM public.bit19_validar_causas(p_tipo, v_animales, p_causa, p_causas);
 
   PERFORM set_config('bit19.rpc', 'on', true);
   INSERT INTO public.novedades_establecimiento
-    (establecimiento_id, fecha, hora, tipo, descripcion, precipitacion_mm, visita_id, animal_id, lote_id, client_request_id)
+    (establecimiento_id, fecha, hora, tipo, descripcion, precipitacion_mm, visita_id, animal_id, lote_id, client_request_id, causa)
   VALUES (p_establecimiento_id, p_fecha, p_hora, nullif(p_tipo, ''), btrim(p_descripcion),
-          CASE WHEN p_tipo = 'clima' THEN p_precipitacion_mm END, p_visita_id, v_animales[1], p_lote_id, p_client_request_id)
+          CASE WHEN p_tipo = 'clima' THEN p_precipitacion_mm END, p_visita_id, v_animales[1], p_lote_id, p_client_request_id,
+          CASE WHEN p_tipo = 'fallecimiento' THEN nullif(btrim(p_causa), '') END)
   ON CONFLICT (created_by, client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING
   RETURNING id INTO v_id;
   IF v_id IS NULL THEN  -- reintento con la misma clave: se devuelve la Novedad ya creada, sin duplicar nada
@@ -236,8 +290,8 @@ BEGIN
     RETURN v_id;
   END IF;
   FOREACH v_a IN ARRAY v_animales LOOP
-    INSERT INTO public.novedades_animales (novedad_id, animal_id, establecimiento_id, orden)
-      VALUES (v_id, v_a, p_establecimiento_id, 0);
+    INSERT INTO public.novedades_animales (novedad_id, animal_id, establecimiento_id, orden, causa)
+      VALUES (v_id, v_a, p_establecimiento_id, 0, nullif(btrim(p_causas ->> v_a::text), ''));
   END LOOP;
   PERFORM set_config('bit19.rpc', 'off', true);
   RETURN v_id;
@@ -245,7 +299,8 @@ END $f$;
 
 CREATE FUNCTION public.actualizar_novedad_multi(
   p_id uuid, p_fecha date, p_hora time, p_tipo text, p_descripcion text,
-  p_precipitacion_mm numeric, p_visita_id uuid, p_lote_id uuid, p_animales uuid[]) RETURNS void
+  p_precipitacion_mm numeric, p_visita_id uuid, p_lote_id uuid, p_animales uuid[],
+  p_causa text DEFAULT NULL, p_causas jsonb DEFAULT NULL) RETURNS void
  LANGUAGE plpgsql SET search_path TO 'pg_catalog', 'pg_temp' AS $f$
 DECLARE v_animales uuid[] := coalesce(p_animales, '{}'::uuid[]); v_est uuid; v_rows integer; v_a uuid;
 BEGIN
@@ -259,14 +314,18 @@ BEGIN
     RAISE EXCEPTION 'Maximo 100 Pacientes por Novedad' USING ERRCODE = '22023'; END IF;
   IF (SELECT count(DISTINCT x) FROM unnest(v_animales) x) <> coalesce(array_length(v_animales, 1), 0) THEN
     RAISE EXCEPTION 'Paciente duplicado en la seleccion' USING ERRCODE = '23505'; END IF;
-  IF p_tipo = 'robo' AND coalesce(array_length(v_animales, 1), 0) = 0 THEN
-    RAISE EXCEPTION 'Un Robo requiere al menos un Paciente' USING ERRCODE = '23514'; END IF;
+  IF p_tipo IN ('robo', 'fallecimiento') AND coalesce(array_length(v_animales, 1), 0) = 0 THEN
+    RAISE EXCEPTION 'Un % requiere al menos un Paciente', CASE p_tipo WHEN 'robo' THEN 'Robo' ELSE 'Fallecimiento' END
+      USING ERRCODE = '23514'; END IF;
+  PERFORM public.bit19_validar_causas(p_tipo, v_animales, p_causa, p_causas);
 
   PERFORM set_config('bit19.rpc', 'on', true);
   UPDATE public.novedades_establecimiento n
      SET fecha = p_fecha, hora = p_hora, tipo = nullif(p_tipo, ''), descripcion = btrim(p_descripcion),
          precipitacion_mm = CASE WHEN p_tipo = 'clima' THEN p_precipitacion_mm END,
-         visita_id = p_visita_id, lote_id = p_lote_id, updated_at = now(), updated_by = auth.uid()
+         visita_id = p_visita_id, lote_id = p_lote_id,
+         causa = CASE WHEN p_tipo = 'fallecimiento' THEN nullif(btrim(p_causa), '') END,
+         updated_at = now(), updated_by = auth.uid()
    WHERE n.id = p_id AND n.deleted_at IS NULL
    RETURNING n.establecimiento_id INTO v_est;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
@@ -276,22 +335,27 @@ BEGIN
   DELETE FROM public.novedades_animales v WHERE v.novedad_id = p_id AND NOT (v.animal_id = ANY (v_animales));
   FOREACH v_a IN ARRAY v_animales LOOP
     IF NOT EXISTS (SELECT 1 FROM public.novedades_animales v WHERE v.novedad_id = p_id AND v.animal_id = v_a) THEN
-      INSERT INTO public.novedades_animales (novedad_id, animal_id, establecimiento_id, orden)
-        VALUES (p_id, v_a, v_est, 0);
+      INSERT INTO public.novedades_animales (novedad_id, animal_id, establecimiento_id, orden, causa)
+        VALUES (p_id, v_a, v_est, 0, nullif(btrim(p_causas ->> v_a::text), ''));
+    ELSE
+      UPDATE public.novedades_animales v SET causa = nullif(btrim(p_causas ->> v_a::text), '')
+       WHERE v.novedad_id = p_id AND v.animal_id = v_a AND v.causa IS DISTINCT FROM nullif(btrim(p_causas ->> v_a::text), '');
     END IF;
   END LOOP;
   PERFORM set_config('bit19.rpc', 'off', true);
 END $f$;
 
-REVOKE ALL ON FUNCTION public.crear_novedad_multi(uuid,date,time,text,text,numeric,uuid,uuid,uuid[],uuid) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.actualizar_novedad_multi(uuid,date,time,text,text,numeric,uuid,uuid,uuid[]) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.crear_novedad_multi(uuid,date,time,text,text,numeric,uuid,uuid,uuid[],uuid) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.actualizar_novedad_multi(uuid,date,time,text,text,numeric,uuid,uuid,uuid[]) TO authenticated;
+REVOKE ALL ON FUNCTION public.crear_novedad_multi(uuid,date,time,text,text,numeric,uuid,uuid,uuid[],uuid,text,jsonb) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.bit19_validar_causas(text,uuid[],text,jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.bit19_validar_causas(text,uuid[],text,jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.actualizar_novedad_multi(uuid,date,time,text,text,numeric,uuid,uuid,uuid[],text,jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.crear_novedad_multi(uuid,date,time,text,text,numeric,uuid,uuid,uuid[],uuid,text,jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.actualizar_novedad_multi(uuid,date,time,text,text,numeric,uuid,uuid,uuid[],text,jsonb) TO authenticated;
 -- Funciones de trigger: sin EXECUTE para clientes.
 REVOKE ALL ON FUNCTION public.bit19_vinculo_validar() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.bit19_vinculo_sincronizar() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.bit19_novedad_legacy_sync() FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.bit19_exigir_pacientes_robo() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.bit19_exigir_pacientes_evento() FROM PUBLIC, anon, authenticated;
 
 -- 8) Verificacion interna posterior.
 DO $v$
