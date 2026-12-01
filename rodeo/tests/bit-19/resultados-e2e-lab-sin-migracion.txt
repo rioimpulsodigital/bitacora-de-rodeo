@@ -4,4 +4,4 @@ PASS sin migracion: no se ofrece «Registrar robo» ni filtros
 PASS sin migracion: se usa el selector de un solo Paciente y no aparecen Robo/Fallecimiento
 PASS sin migracion: se guarda una Novedad con un Paciente (modo anterior)
 PASS sin solicitudes a Supabase remoto
-RESULTADO: todo PASS
+RESULTADO: todo PASS (repetida con la version 02 del frontend)
