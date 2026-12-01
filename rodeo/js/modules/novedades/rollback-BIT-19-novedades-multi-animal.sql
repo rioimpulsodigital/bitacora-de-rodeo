@@ -3,7 +3,7 @@
 --
 -- GUARDA: si existen Robo/Fallecimiento, vinculos multiples, causas o claves de reintento, ABORTA antes de mutar.
 -- En ese caso conservar el CHECK de ocho tipos, tabla puente y datos; la contingencia parcial es revertir solo frontend.
--- QUE HACE solo sin datos nuevos: respalda los vinculos, elimina objetos BIT-19 y restituye CHECK validado de seis tipos.
+-- QUE HACE solo sin datos nuevos: respalda los vinculos, elimina objetos BIT-19 y restituye el CHECK validado de seis tipos con su LITERAL ORIGINAL (se verifica byte a byte).
 -- QUE CONSERVA: todas las Novedades historicas y su animal_id. Los respaldos quedan hasta instruccion expresa.
 -- ANTES DE EJECUTAR: la aplicacion nueva (formulario multi-Paciente) debe estar retirada o ser compatible; con la base
 -- revertida, la version anterior del frontend funciona sin cambios porque solo usa animal_id.
@@ -50,16 +50,19 @@ BEGIN
   IF (SELECT regexp_replace(lower(pg_get_constraintdef(c.oid)), '::text|[[:space:]()]', '', 'g')
         FROM pg_constraint c WHERE c.conrelid='public.novedades_establecimiento'::regclass
           AND c.conname='novedades_establecimiento_tipo_check' AND c.contype='c' AND c.convalidated)
-      IS DISTINCT FROM 'checktipoisnullortipo=anyarray[''clima'',''infraestructura'',''movimiento'',''productivo'',''trabajo'',''otro'',''robo'',''fallecimiento'']' THEN
+      IS DISTINCT FROM 'checktipo=anyarray[''clima'',''infraestructura'',''movimiento'',''productivo'',''trabajo'',''otro'',''robo'',''fallecimiento'']' THEN
     RAISE EXCEPTION 'BIT-19 rollback: CHECK de ocho tipos distinto; conservar sin cambios';
   END IF;
 END $c$;
 ALTER TABLE public.novedades_establecimiento DROP CONSTRAINT novedades_establecimiento_tipo_check;
 ALTER TABLE public.novedades_establecimiento ADD CONSTRAINT novedades_establecimiento_tipo_check
-  CHECK (tipo IS NULL OR tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,
-                                           'productivo'::text,'trabajo'::text,'otro'::text]));
+  CHECK (tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,'productivo'::text,'trabajo'::text,'otro'::text]));
 
 DO $v$ BEGIN
+  IF (SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.conrelid='public.novedades_establecimiento'::regclass
+        AND c.conname='novedades_establecimiento_tipo_check' AND c.contype='c' AND c.convalidated)
+     IS DISTINCT FROM 'CHECK ((tipo = ANY (ARRAY[''clima''::text, ''infraestructura''::text, ''movimiento''::text, ''productivo''::text, ''trabajo''::text, ''otro''::text])))' THEN
+    RAISE EXCEPTION 'BIT-19 rollback: el CHECK restituido no coincide con el literal original'; END IF;
   IF to_regclass('public.novedades_animales') IS NOT NULL
      OR EXISTS (SELECT 1 FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'bit19%')
      OR EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace='public'::regnamespace AND (proname LIKE 'bit19%' OR proname IN ('crear_novedad_multi','actualizar_novedad_multi')))

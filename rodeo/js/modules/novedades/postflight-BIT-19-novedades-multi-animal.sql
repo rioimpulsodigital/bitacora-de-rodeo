@@ -32,7 +32,7 @@ UNION ALL SELECT 'Q11 ningun Robo ni Fallecimiento activo sin Paciente', CASE WH
   FROM public.novedades_establecimiento n WHERE n.tipo IN ('robo','fallecimiento') AND n.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM public.novedades_animales v WHERE v.novedad_id=n.id)
 UNION ALL SELECT 'Q12 CHECK de tipo validado con ocho valores (incluye Robo y Fallecimiento)',
        CASE WHEN count(*)=1 AND min(regexp_replace(lower(pg_get_constraintdef(c.oid)), '::text|[[:space:]()]', '', 'g')) =
-         'checktipoisnullortipo=anyarray[''clima'',''infraestructura'',''movimiento'',''productivo'',''trabajo'',''otro'',''robo'',''fallecimiento'']'
+         'checktipo=anyarray[''clima'',''infraestructura'',''movimiento'',''productivo'',''trabajo'',''otro'',''robo'',''fallecimiento'']'
          THEN 'OK' ELSE 'STOP' END,
        coalesce(string_agg(pg_get_constraintdef(c.oid), ' | '),'-')
   FROM pg_constraint c WHERE c.conrelid='public.novedades_establecimiento'::regclass

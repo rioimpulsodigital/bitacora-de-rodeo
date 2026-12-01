@@ -60,17 +60,17 @@ BEGIN
    WHERE c.conrelid = 'public.novedades_establecimiento'::regclass
      AND c.conname = 'novedades_establecimiento_tipo_check' AND c.contype = 'c' AND c.convalidated;
   IF v_check IS DISTINCT FROM
-     'checktipoisnullortipo=anyarray[''clima'',''infraestructura'',''movimiento'',''productivo'',''trabajo'',''otro'']' THEN
+     'checktipo=anyarray[''clima'',''infraestructura'',''movimiento'',''productivo'',''trabajo'',''otro'']' THEN
     RAISE EXCEPTION 'BIT-19: definicion de novedades_establecimiento_tipo_check distinta de los seis tipos acreditados';
   END IF;
 END $g$;
 
--- La restriccion productiva de seis tipos se sustituye en la MISMA transaccion.
+-- La restriccion productiva de seis tipos (literal acreditado por el ejecutor, BIT-19 — 05) se sustituye en la MISMA transaccion
+-- por otra de ocho tipos con LA MISMA FORMA (sin `IS NULL OR`): un CHECK pasa cuando la expresion da NULL, asi que el tipo nulo
+-- (3 Novedades productivas sin tipo) sigue admitido por semantica SQL, como hoy.
 ALTER TABLE public.novedades_establecimiento DROP CONSTRAINT novedades_establecimiento_tipo_check;
 ALTER TABLE public.novedades_establecimiento ADD CONSTRAINT novedades_establecimiento_tipo_check
-  CHECK (tipo IS NULL OR tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,
-                                           'productivo'::text,'trabajo'::text,'otro'::text,
-                                           'robo'::text,'fallecimiento'::text]));
+  CHECK (tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,'productivo'::text,'trabajo'::text,'otro'::text,'robo'::text,'fallecimiento'::text]));
 
 -- 1) Columna de idempotencia (aditiva, nullable). Una clave por autor.
 ALTER TABLE public.novedades_establecimiento ADD COLUMN client_request_id uuid;
@@ -387,6 +387,10 @@ REVOKE ALL ON FUNCTION public.bit19_exigir_pacientes_evento() FROM PUBLIC, anon,
 DO $v$
 DECLARE v_hist integer; v_puente integer;
 BEGIN
+  IF (SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.conrelid='public.novedades_establecimiento'::regclass
+        AND c.conname='novedades_establecimiento_tipo_check' AND c.contype='c' AND c.convalidated)
+     IS DISTINCT FROM 'CHECK ((tipo = ANY (ARRAY[''clima''::text, ''infraestructura''::text, ''movimiento''::text, ''productivo''::text, ''trabajo''::text, ''otro''::text, ''robo''::text, ''fallecimiento''::text])))' THEN
+    RAISE EXCEPTION 'BIT-19: el CHECK de ocho tipos no quedo con la forma esperada'; END IF;
   SELECT count(*) INTO v_hist FROM public.novedades_establecimiento WHERE animal_id IS NOT NULL;
   SELECT count(*) INTO v_puente FROM public.novedades_animales;
   IF v_hist <> v_puente THEN RAISE EXCEPTION 'BIT-19: backfill incompleto (% vs %)', v_hist, v_puente; END IF;

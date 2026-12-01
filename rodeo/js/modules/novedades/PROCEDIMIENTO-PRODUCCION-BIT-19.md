@@ -1,8 +1,14 @@
 # BIT-19 — Procedimiento de publicación: Novedades multi-Paciente (Robo y Fallecimiento)
 
-**Versión 03 — propuesta para revisión, SIN autorización productiva.** Producción no tocada por esta corrección; sin push, PR, merge ni despliegue. BIT-19 — 04 autorizó corregir localmente el paquete 02 y entregarlo. Este documento prepara una futura decisión agrupada; ninguna etapa P2–P6 queda autorizada por su existencia.
+**Versión 04 — propuesta para revisión, SIN autorización productiva.** Producción no tocada; sin push, PR, merge ni despliegue. Corrección estrictamente focal del paquete 03 por el dictamen BIT-19 — 06 (el paquete 03 se conserva sin cambios). Este documento prepara una futura decisión agrupada; ninguna etapa P2–P6 queda autorizada por su existencia.
 
-**Diferencia material descubierta por Lucio — 03:** en Producción, `novedades_establecimiento_tipo_check` admite seis tipos (`clima`, `infraestructura`, `movimiento`, `productivo`, `trabajo`, `otro`) y NULL; el paquete 02 no lo modificaba. El informe registra los valores, pero no transcribe la salida literal de `pg_get_constraintdef`. La versión 03 compara el nombre, tipo, estado validado y una definición normalizada exacta antes de cambiarla. Si la representación real difiere, P22 da `STOP` y la migración aborta sin cambios: Lucio debe aportar la definición literal para cotejo antes de una ventana, sin relajar la compuerta por inferencia.
+**Qué corrige la versión 04.** El ejecutor acreditó (BIT-19 — 05) el literal real de `pg_get_constraintdef` del CHECK productivo: `CHECK ((tipo = ANY (ARRAY['clima'::text, 'infraestructura'::text, 'movimiento'::text, 'productivo'::text, 'trabajo'::text, 'otro'::text])))`, nombre `novedades_establecimiento_tipo_check`, clase `c`, validado, local, no diferible, único CHECK sobre `tipo`. **No contiene `IS NULL OR`**: el paquete 03 había heredado esa paráfrasis y su compuerta (migración, P22, Q12, rollback) abortaba con el literal real. En la versión 04:
+
+- la compuerta de origen (migración y P22) compara contra la forma literal real, normalizada con la misma expresión; sigue verificando nombre, clase y validación, y **no acepta paráfrasis** (se probó que la forma `IS NULL OR` ahora aborta);
+- el CHECK nuevo de ocho tipos tiene **la misma forma sin `IS NULL OR`**; el tipo nulo (3 Novedades productivas sin tipo) sigue admitido por la semántica SQL de CHECK (la expresión da NULL), igual que hoy; la migración verifica al final el literal de ocho tipos y Q12 lo comprueba;
+- el rollback (solo sin datos nuevos) comprueba el CHECK de ocho tipos con la forma real y **restituye el literal original, verificado byte a byte** antes de confirmar; con datos nuevos sigue abortando sin mutar.
+
+No cambian el frontend, los permisos ni la lógica. **No confundir las listas:** el CHECK original tiene **seis** tipos; el nuevo tiene **ocho** (suma `robo` y `fallecimiento`).
 
 ## 1. Contenido del paquete
 
@@ -12,9 +18,9 @@
 | Preflight y postflight (solo lectura) | `preflight-…sql`, `postflight-…sql` |
 | Reversión / contingencia con respaldo | `rollback-BIT-19-novedades-multi-animal.sql` |
 | Frontend | `services.js`, `form.js`, `list.js`, `detail.js`, `index.js`, `selector-pacientes.js`, `seleccion.js`, `rodeo/css/app.css` |
-| Diferencia contra la base | `BIT-19-03-diff-vs-main.patch` (base `main` `4a39a29`, con binarios completos) |
+| Diferencia contra la base | `BIT-19-04-diff-vs-main.patch` (base `main` `4a39a29`, con binarios completos) |
 | Pruebas y evidencia | `rodeo/tests/bit-19/` (suite, resultados, capturas), `rodeo/tests/bit-19-seleccion.test.mjs` |
-| Verificación de integridad | `BIT-19-03-package.sha256.txt` en la raíz del ZIP y `rodeo/tests/bit-19/BIT-19-manifest.sha256.txt` para las fuentes |
+| Verificación de integridad | `BIT-19-04-package.sha256.txt` en la raíz del ZIP y `rodeo/tests/bit-19/BIT-19-manifest.sha256.txt` para las fuentes |
 
 ## 2. Diseño
 
@@ -44,8 +50,8 @@
 
 ## 4. Orden de publicación (única secuencia segura): SQL → recarga → frontend
 
-1. **P0 — paquete:** verificar `BIT-19-03-package.sha256.txt` (ZIP) y `BIT-19-manifest.sha256.txt` (fuentes), SHA-256 completo de cada archivo y base `4a39a29`. Confirmar que el parche completo aplica sin errores sobre esa base. La rama literal `bit-75-usuarios-produccion` está excluida de Preview según comprobación directa de Lucio — 03, pero hay que confirmar la exclusión vigente y fast-forward seguro antes de cualquier push; sin esa prueba, `STOP`.
-2. **P1 — preflight** (solo lectura, rol postgres, sin JWT): ninguna fila `STOP`. **P22 es obligatorio**: comparar la salida literal de `pg_get_constraintdef` aportada por Lucio con la definición asumida de los seis valores y con el resultado de P22; si difiere, `STOP`, no ajustar SQL en la ventana. Guardar P8, P14, P16, P17, P20 y P22. Contrastar P20 con las funciones reales de Papelera ya revisadas por Lucio y P19 con privilegios vigentes. Si algo difiere, detenerse y escalar. P11/P4: si ya existiera una Novedad de tipo nuevo o las columnas nuevas, detenerse.
+1. **P0 — paquete:** verificar `BIT-19-04-package.sha256.txt` (ZIP) y `BIT-19-manifest.sha256.txt` (fuentes), SHA-256 completo de cada archivo y base `4a39a29`. Confirmar que el parche completo aplica sin errores sobre esa base. La rama literal `bit-75-usuarios-produccion` está excluida de Preview según comprobación directa de Lucio — 03, pero hay que confirmar la exclusión vigente y fast-forward seguro antes de cualquier push; sin esa prueba, `STOP`.
+2. **P1 — preflight** (solo lectura, rol postgres, sin JWT): ninguna fila `STOP`. **P22 es obligatorio**: P22 compara el literal real del CHECK (`CHECK ((tipo = ANY (ARRAY[… 'otro'::text])))`, seis tipos, sin `IS NULL OR`) con la forma esperada; si el literal de la ventana difiere, `STOP`, no ajustar SQL en la ventana ni aceptar paráfrasis. Guardar P8, P14, P16, P17, P20 y P22. Contrastar P20 con las funciones reales de Papelera ya revisadas por Lucio y P19 con privilegios vigentes. Si algo difiere, detenerse y escalar. P11/P4: si ya existiera una Novedad de tipo nuevo o las columnas nuevas, detenerse.
 3. **P2 — migración** (editor SQL, una transacción). Las compuertas internas abortan sin cambios si algo no coincide.
 4. **P3 — postflight:** Q1–Q7, Q3b, Q3c, Q11 y **Q12** `OK`; Q8 = P16, Q9 = P17, Q10 = P14 si no hubo escrituras entre medio. Q12 debe mostrar el CHECK validado de ocho tipos.
 5. **P4 — recarga del esquema de la API** (`NOTIFY pgrst, 'reload schema'` si se requiere); **antes del frontend**, GET REST con JWT ADMINISTRADOR al embed histórico `animales(...)` y nuevo vínculo, comprobando HTTP 200 y ausencia de ambigüedad. Si falla, `STOP`.
@@ -66,13 +72,14 @@ Hay que distinguir dos situaciones y **no hacer reversión destructiva por infer
 - **Evidencia fotográfica del hecho:** **no está implementada** en BIT-19. La titular autorizó separarla en BIT-77, pendiente y sin autorización de ejecución; no bloquea Robo ni Fallecimiento. Las fotos identificativas existentes de Pacientes sí se usan en el selector.
 - **Estado operativo del animal y conteo por establecimiento** (observación de la titular: vivo/fallecido/robado): **BIT-38**; informes: **BIT-72**. No se tocaron.
 - **Concurrencia:** se ensayaron dos sesiones simultáneas con la misma clave en `lab19`: quedó una Novedad y dos vínculos. También se ensayaron INSERT directo de vínculo y UPDATE legacy de cabecera simultáneos: el espejo siguió igual al primer vínculo y no hubo duplicados. Son pruebas focales en una base descartable, no una garantía de todas las intercalaciones productivas.
-- **Laboratorio ≠ Producción:** faltan en el Laboratorio `soft_delete_novedad`/`restore_novedad` (ver §3). Tipos de columna, privilegios y definiciones de Producción se comprueban en vivo en P1, incluido P22. El CHECK de seis tipos se reprodujo desde el relato de Lucio, no desde una copia literal de su resultado productivo.
+- **Laboratorio ≠ Producción:** faltan en el Laboratorio `soft_delete_novedad`/`restore_novedad` (ver §3). Tipos de columna, privilegios y definiciones de Producción se comprueban en vivo en P1, incluido P22. En la versión 04 el CHECK de seis tipos se reprodujo con el **literal exacto** acreditado por el ejecutor (BIT-19 — 05), incluidas tres Novedades sin tipo.
 - **Una sola causa de texto libre**, sin catálogo ni diagnóstico, por decisión aprobada; no se normalizan ni se cruzan con informes.
 - Las fotos de la selección se firman por lote (las de las tarjetas visibles); no se guardan ni se cachean fuera de la sesión.
 
-## 7. Validación local de la versión 03
+## 7. Validación local de la versión 04 (corrección focal; se conserva la evidencia del paquete 03 en lo no afectado)
 
-- `run-t19.sh` sobre `lab19` descartable: 137/137 controles funcionales PASS, P22 `OK`, Q12 `OK`, guardas de CHECK distinto y JWT, rollback seguro con datos nuevos, rollback completo solo con datos históricos y reaplicación. El evaluador ahora cuenta como fallo cualquier resultado nulo.
-- `run-t19-concurrency.sh`: las dos pruebas concurrentes focales PASS. Evidencia en `resultados-sql-lab-03.txt` y `resultados-concurrency-lab-03.txt`.
-- Las pruebas de interfaz y lógica del paquete 02 permanecen como evidencia de frontend sin cambios en esta corrección; no se repitieron porque la versión 03 cambia SQL, compuertas, contingencia y pruebas SQL, no el frontend.
-- `git diff --check` sin errores. El parche binario de la entrega se verifica contra la base exacta antes de transferir.
+- `run-t19.sh` sobre `lab19` descartable, con el CHECK productivo sembrado con su **literal original exacto** y tres Novedades sin tipo: **145/145** controles funcionales PASS (+8: grupo H) y **24/24** controles de compuertas y reversión. P22 y Q12 `OK`.
+- Grupo H: identidad conservada (nombre, clase, validado, no diferible, único CHECK sobre `tipo`); el CHECK de ocho tipos tiene la misma forma sin `IS NULL OR`; las tres Novedades sin tipo se preservan y el tipo NULL sigue admitido; los seis tipos previos se aceptan; un tipo fuera de lista se rechaza (23514); Robo y Fallecimiento se aceptan con Paciente.
+- Compuertas nuevas o reforzadas: S1 (el sembrado es el literal exacto), G4 (CHECK distinto aborta), **G5 (la paráfrasis `IS NULL OR` ya no se acepta y no crea nada)**, RB0 (con datos nuevos la reversión se detiene sin mutar) y **RB5b (sin datos nuevos, el CHECK restituido coincide byte a byte con el literal original y las tres Novedades sin tipo siguen)**.
+- Reutilizado sin repetir, porque el cambio no toca lógica de datos ni frontend: concurrencia focal del paquete 03 (`resultados-concurrency-lab-03.txt`) y evidencia de navegador y lógica pura del paquete 02. El diff 03→04 afecta solo migración, preflight, postflight, rollback, fixture, corredor SQL y este procedimiento.
+- El parche binario se verifica contra la base exacta antes de transferir.

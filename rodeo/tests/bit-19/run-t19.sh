@@ -13,6 +13,7 @@ EXP() { # EXP "nombre" "salida obtenida" "texto esperado (subcadena)"
 
 sh $D/mk-lab19.sh
 echo "### 0. fixture sintetico (estado legacy)";  $P -v ON_ERROR_STOP=1 < $D/t19-0-setup.sql && echo ok || exit 1
+EXP "S1 el CHECK sembrado es el LITERAL productivo exacto (seis tipos, sin IS NULL OR)" "$($Q -c "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='public.novedades_establecimiento'::regclass AND conname='novedades_establecimiento_tipo_check'")" "CHECK ((tipo = ANY (ARRAY['clima'::text, 'infraestructura'::text, 'movimiento'::text, 'productivo'::text, 'trabajo'::text, 'otro'::text])))"
 echo "### 0b. ayudantes";                          $P -v ON_ERROR_STOP=1 < $D/t19-helpers.sql && echo ok
 echo "### 1. linea base previa";                   $P < $D/t19-1-pre.sql
 echo "### 1b. PREFLIGHT (solo lectura)";           $P -A -F ' | ' < $S/preflight-BIT-19-novedades-multi-animal.sql
@@ -54,7 +55,7 @@ EXP "RB2b el respaldo conserva las causas del hecho y las claves de reintento (N
 EXP "RB3 las Novedades y el espejo animal_id quedan intactos" "$($Q -c "SELECT md5(string_agg(id||':'||coalesce(animal_id::text,'-'), ',' ORDER BY id)) FROM public.novedades_establecimiento")" "$ESPEJO_ANTES"
 EXP "RB4 mismo total de Novedades ($TOT_ANTES)" "$($Q -c "SELECT count(*) FROM public.novedades_establecimiento")" "$TOT_ANTES"
 EXP "RB5 triggers previos de novedades siguen (solo bit56 y bit70)" "$($Q -c "SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid='public.novedades_establecimiento'::regclass AND NOT tgisinternal")" "bit56_guard_novedad,bit70_novedades_bloquear_traslado"
-EXP "RB5b CHECK de seis tipos restaurado" "$($Q -c "SELECT (pg_get_constraintdef(oid) NOT LIKE '%fallecimiento%')::text FROM pg_constraint WHERE conrelid='public.novedades_establecimiento'::regclass AND conname='novedades_establecimiento_tipo_check'")" "t"
+EXP "RB5b el CHECK restituido es el LITERAL original byte a byte y las 3 Novedades sin tipo siguen" "$($Q -c "SELECT (pg_get_constraintdef(oid)='CHECK ((tipo = ANY (ARRAY[''clima''::text, ''infraestructura''::text, ''movimiento''::text, ''productivo''::text, ''trabajo''::text, ''otro''::text])))')::text||'/'||(SELECT count(*) FROM public.novedades_establecimiento WHERE tipo IS NULL AND descripcion LIKE 'Legacy sin tipo %') FROM pg_constraint WHERE conrelid='public.novedades_establecimiento'::regclass AND conname='novedades_establecimiento_tipo_check'")" "true/3"
 EXP "RB6 el frontend antiguo sigue pudiendo escribir (INSERT con animal_id)" "$($Q -c "INSERT INTO public.novedades_establecimiento(establecimiento_id,fecha,tipo,descripcion,animal_id) VALUES ('e0000000-0000-0000-0000-000000000001','2026-12-06','otro','RB6 legacy','c0000000-0000-0000-0000-000000000002') RETURNING 'ok'")" "ok"
 $Q -c "DELETE FROM public.novedades_establecimiento WHERE descripcion='RB6 legacy'" >/dev/null
 OUT=$($P -v ON_ERROR_STOP=1 < $R 2>&1)
@@ -67,11 +68,18 @@ EXP "G3 columnas distintas: aborta" "$OUT" "columnas de novedades_establecimient
 EXP "G3b no creo nada" "$($Q -c "SELECT (to_regclass('public.novedades_animales') IS NULL)::text||'/'||(SELECT count(*) FROM pg_proc WHERE proname LIKE 'bit19%')")" "true/0"
 $Q -c "ALTER TABLE public.novedades_establecimiento RENAME COLUMN lote_x TO lote_id" >/dev/null
 
-$Q -c "ALTER TABLE public.novedades_establecimiento DROP CONSTRAINT novedades_establecimiento_tipo_check; ALTER TABLE public.novedades_establecimiento ADD CONSTRAINT novedades_establecimiento_tipo_check CHECK (tipo IS NULL OR tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,'productivo'::text,'trabajo'::text,'otro'::text,'intruso'::text]))" >/dev/null
+$Q -c "ALTER TABLE public.novedades_establecimiento DROP CONSTRAINT novedades_establecimiento_tipo_check; ALTER TABLE public.novedades_establecimiento ADD CONSTRAINT novedades_establecimiento_tipo_check CHECK (tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,'productivo'::text,'trabajo'::text,'otro'::text,'intruso'::text]))" >/dev/null
 OUT=$($P -v ON_ERROR_STOP=1 < $M 2>&1)
 EXP "G4 CHECK distinto aborta antes de crear objetos" "$OUT" "definicion de novedades_establecimiento_tipo_check distinta"
 EXP "G4b no creo tabla puente" "$($Q -c "SELECT to_regclass('public.novedades_animales') IS NULL")" "t"
+$Q -c "ALTER TABLE public.novedades_establecimiento DROP CONSTRAINT novedades_establecimiento_tipo_check; ALTER TABLE public.novedades_establecimiento ADD CONSTRAINT novedades_establecimiento_tipo_check CHECK (tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,'productivo'::text,'trabajo'::text,'otro'::text]))" >/dev/null
+
+echo "# G5: la PARAFRASIS anterior (IS NULL OR) tampoco se acepta: la compuerta exige la forma literal"
 $Q -c "ALTER TABLE public.novedades_establecimiento DROP CONSTRAINT novedades_establecimiento_tipo_check; ALTER TABLE public.novedades_establecimiento ADD CONSTRAINT novedades_establecimiento_tipo_check CHECK (tipo IS NULL OR tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,'productivo'::text,'trabajo'::text,'otro'::text]))" >/dev/null
+OUT=$($P -v ON_ERROR_STOP=1 < $M 2>&1)
+EXP "G5 la paráfrasis IS NULL OR aborta" "$OUT" "definicion de novedades_establecimiento_tipo_check distinta"
+EXP "G5b no creo tabla puente" "$($Q -c "SELECT to_regclass('public.novedades_animales') IS NULL")" "t"
+$Q -c "ALTER TABLE public.novedades_establecimiento DROP CONSTRAINT novedades_establecimiento_tipo_check; ALTER TABLE public.novedades_establecimiento ADD CONSTRAINT novedades_establecimiento_tipo_check CHECK (tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,'productivo'::text,'trabajo'::text,'otro'::text]))" >/dev/null
 
 OUT=$($P -v ON_ERROR_STOP=1 < $M 2>&1); EXP "RA1 reaplicar la migracion tras la reversion" "${OUT:-ok}" "ok"
 EXP "RA2 backfill: un vinculo por animal_id" "$($Q -c "SELECT (SELECT count(*) FROM public.novedades_animales)=(SELECT count(*) FROM public.novedades_establecimiento WHERE animal_id IS NOT NULL)")" "t"

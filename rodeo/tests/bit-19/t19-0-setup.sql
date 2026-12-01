@@ -1,12 +1,12 @@
 -- BIT-19 — Fixture SINTETICO previo a la migracion (estado "legacy"): Novedades con animal_id unico.
 \set ON_ERROR_STOP on
 SET client_min_messages = warning;
--- Reproduce la restriccion productiva informada por Lucio (seis tipos y NULL).
+-- Reproduce el CHECK productivo con su LITERAL ORIGINAL (evidencia del ejecutor, BIT-19 — 05):
+--   CHECK ((tipo = ANY (ARRAY['clima'::text, ..., 'otro'::text])))   -- sin `IS NULL OR`; NULL pasa por semantica SQL.
 -- La base lab19 es descartable; este DDL nunca se ejecuta en la base principal.
 ALTER TABLE public.novedades_establecimiento DROP CONSTRAINT IF EXISTS novedades_establecimiento_tipo_check;
 ALTER TABLE public.novedades_establecimiento ADD CONSTRAINT novedades_establecimiento_tipo_check
-  CHECK (tipo IS NULL OR tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,
-                                           'productivo'::text,'trabajo'::text,'otro'::text]));
+  CHECK (tipo = ANY (ARRAY['clima'::text,'infraestructura'::text,'movimiento'::text,'productivo'::text,'trabajo'::text,'otro'::text]));
 -- Usuarios de auth ficticios (.invalid)
 INSERT INTO auth.users(id, email) SELECT u, 'u'||right(u::text,2)||'@lab.invalid' FROM (VALUES
  ('a0000000-0000-0000-0000-000000000001'::uuid),('a0000000-0000-0000-0000-000000000002'),('a0000000-0000-0000-0000-000000000003'),
@@ -44,3 +44,8 @@ INSERT INTO public.novedades_establecimiento(id, establecimiento_id, fecha, tipo
  ('90000000-0000-0000-0000-000000000003','e0000000-0000-0000-0000-000000000001','2026-11-03','otro','Legacy en Papelera con a2','c0000000-0000-0000-0000-000000000002','a0000000-0000-0000-0000-000000000002',now(),'a0000000-0000-0000-0000-000000000001'),
  ('90000000-0000-0000-0000-000000000004','e0000000-0000-0000-0000-000000000001','2026-11-04','otro','Legacy cuyo paciente hoy esta en otro establecimiento','d0000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000002',NULL,NULL);
 UPDATE public.novedades_establecimiento SET precipitacion_mm = 12.5 WHERE id='90000000-0000-0000-0000-000000000002';
+-- Tres Novedades SIN tipo (como en Produccion: el CHECK las admite porque la expresion da NULL); deben preservarse.
+INSERT INTO public.novedades_establecimiento(id, establecimiento_id, fecha, tipo, descripcion, created_by) VALUES
+ ('90000000-0000-0000-0000-000000000005','e0000000-0000-0000-0000-000000000001','2026-11-05',NULL,'Legacy sin tipo 1','a0000000-0000-0000-0000-000000000002'),
+ ('90000000-0000-0000-0000-000000000006','e0000000-0000-0000-0000-000000000001','2026-11-06',NULL,'Legacy sin tipo 2','a0000000-0000-0000-0000-000000000003'),
+ ('90000000-0000-0000-0000-000000000007','e0000000-0000-0000-0000-000000000001','2026-11-07',NULL,'Legacy sin tipo 3','a0000000-0000-0000-0000-000000000002');
