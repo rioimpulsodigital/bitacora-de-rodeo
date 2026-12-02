@@ -1,0 +1,131 @@
+01_columna|animales.created_at|timestamp with time zone NOT NULL DEFAULT now()
+01_columna|animales.edad_aproximada_anios|integer
+01_columna|animales.especie|text
+01_columna|animales.establecimiento_actual_id|uuid NOT NULL
+01_columna|animales.fecha_nacimiento|date
+01_columna|animales.foto_path|text
+01_columna|animales.id|uuid NOT NULL DEFAULT gen_random_uuid()
+01_columna|animales.nombre|text NOT NULL
+01_columna|animales.notas|text
+01_columna|animales.numero_identificacion|text
+01_columna|animales.pelaje|text
+01_columna|animales.sexo|text
+01_columna|animales.tutor_responsable_id|uuid
+01_columna|establecimientos.catastro_equino_habilitado|boolean NOT NULL DEFAULT false
+01_columna|establecimientos.id|uuid NOT NULL
+01_columna|establecimientos.nombre|text NOT NULL
+01_columna|establecimientos_usuarios.establecimiento_id|uuid NOT NULL
+01_columna|establecimientos_usuarios.jornada_habilitada|boolean NOT NULL DEFAULT false
+01_columna|establecimientos_usuarios.perfil_id|uuid NOT NULL
+01_columna|novedades_establecimiento.animal_id|uuid
+01_columna|novedades_establecimiento.created_at|timestamp with time zone DEFAULT now()
+01_columna|novedades_establecimiento.created_by|uuid DEFAULT auth.uid()
+01_columna|novedades_establecimiento.deleted_at|timestamp with time zone
+01_columna|novedades_establecimiento.deleted_by|uuid
+01_columna|novedades_establecimiento.descripcion|text
+01_columna|novedades_establecimiento.establecimiento_id|uuid NOT NULL
+01_columna|novedades_establecimiento.fecha|date DEFAULT CURRENT_DATE
+01_columna|novedades_establecimiento.hora|time without time zone
+01_columna|novedades_establecimiento.id|uuid NOT NULL DEFAULT gen_random_uuid()
+01_columna|novedades_establecimiento.lote_id|uuid
+01_columna|novedades_establecimiento.precipitacion_mm|numeric
+01_columna|novedades_establecimiento.tipo|text
+01_columna|novedades_establecimiento.updated_at|timestamp with time zone
+01_columna|novedades_establecimiento.updated_by|uuid
+01_columna|novedades_establecimiento.visita_id|uuid
+01_columna|perfiles.activo|boolean NOT NULL DEFAULT true
+01_columna|perfiles.id|uuid NOT NULL
+01_columna|perfiles.nombre|text NOT NULL
+01_columna|perfiles.rol|text NOT NULL
+02_constraint|animales.animales_establecimiento_actual_id_fkey|FOREIGN KEY (establecimiento_actual_id) REFERENCES establecimientos(id)
+02_constraint|animales.animales_pkey|PRIMARY KEY (id)
+02_constraint|animales.animales_tutor_responsable_id_fkey|FOREIGN KEY (tutor_responsable_id) REFERENCES personas(id)
+02_constraint|establecimientos.establecimientos_pkey|PRIMARY KEY (id)
+02_constraint|establecimientos_usuarios.establecimientos_usuarios_establecimiento_id_fkey|FOREIGN KEY (establecimiento_id) REFERENCES establecimientos(id)
+02_constraint|establecimientos_usuarios.establecimientos_usuarios_perfil_id_fkey|FOREIGN KEY (perfil_id) REFERENCES perfiles(id)
+02_constraint|establecimientos_usuarios.establecimientos_usuarios_pkey|PRIMARY KEY (perfil_id, establecimiento_id)
+02_constraint|novedades_establecimiento.novedades_establecimiento_animal_id_fkey|FOREIGN KEY (animal_id) REFERENCES animales(id)
+02_constraint|novedades_establecimiento.novedades_establecimiento_created_by_fkey|FOREIGN KEY (created_by) REFERENCES auth.users(id)
+02_constraint|novedades_establecimiento.novedades_establecimiento_deleted_by_fkey|FOREIGN KEY (deleted_by) REFERENCES auth.users(id)
+02_constraint|novedades_establecimiento.novedades_establecimiento_establecimiento_id_fkey|FOREIGN KEY (establecimiento_id) REFERENCES establecimientos(id)
+02_constraint|novedades_establecimiento.novedades_establecimiento_lote_id_fkey|FOREIGN KEY (lote_id) REFERENCES lotes(id)
+02_constraint|novedades_establecimiento.novedades_establecimiento_pkey|PRIMARY KEY (id)
+02_constraint|novedades_establecimiento.novedades_establecimiento_updated_by_fkey|FOREIGN KEY (updated_by) REFERENCES auth.users(id)
+02_constraint|novedades_establecimiento.novedades_establecimiento_visita_id_fkey|FOREIGN KEY (visita_id) REFERENCES visitas(id)
+02_constraint|perfiles.perfiles_id_fkey|FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE
+02_constraint|perfiles.perfiles_pkey|PRIMARY KEY (id)
+02_constraint|perfiles.perfiles_rol_check|CHECK ((rol = ANY (ARRAY['ADMINISTRADOR'::text, 'PROFESIONAL'::text, 'OPERADOR_CAMPO'::text, 'ASISTENTE_VETERINARIO'::text])))
+03_rls|animales|rls=true force=false owner=postgres
+03_rls|establecimientos|rls=true force=false owner=postgres
+03_rls|establecimientos_usuarios|rls=true force=false owner=postgres
+03_rls|novedades_establecimiento|rls=true force=false owner=postgres
+03_rls|perfiles|rls=true force=false owner=postgres
+04_policy|public.animales.animales_insert|PERMISSIVE INSERT TO public USING - CHECK tiene_acceso_establecimiento(establecimiento_actual_id)
+04_policy|public.animales.animales_select|PERMISSIVE SELECT TO public USING tiene_acceso_establecimiento(establecimiento_actual_id) CHECK -
+04_policy|public.animales.animales_update|PERMISSIVE UPDATE TO public USING (tiene_acceso_establecimiento(establecimiento_actual_id) AND (get_mi_rol() = ANY (ARRAY['ADMINISTRADOR'::text, 'PROFESIONAL'::text]))) CHECK (tiene_acceso_establecimiento(establecimiento_actual_id) AND (get_mi_rol() = ANY (ARRAY['ADMINISTRADOR'::text, 'PROFESIONAL'::text])))
+04_policy|public.establecimientos.establecimientos_select|PERMISSIVE SELECT TO authenticated USING tiene_acceso_establecimiento(id) CHECK -
+04_policy|public.establecimientos_usuarios.establecimientos_usuarios_select|PERMISSIVE SELECT TO authenticated USING ((perfil_id = auth.uid()) OR is_admin()) CHECK -
+04_policy|public.novedades_establecimiento.bit56_novedades_update_restrictiva|RESTRICTIVE UPDATE TO authenticated USING (get_mi_rol() <> 'ASISTENTE_VETERINARIO'::text) CHECK (get_mi_rol() <> 'ASISTENTE_VETERINARIO'::text)
+04_policy|public.novedades_establecimiento.novedades_insert|PERMISSIVE INSERT TO authenticated USING - CHECK (tiene_acceso_establecimiento(establecimiento_id) AND (created_by = auth.uid()))
+04_policy|public.novedades_establecimiento.novedades_select|PERMISSIVE SELECT TO authenticated USING (tiene_acceso_establecimiento(establecimiento_id) AND (deleted_at IS NULL)) CHECK -
+04_policy|public.novedades_establecimiento.novedades_update|PERMISSIVE UPDATE TO authenticated USING (tiene_acceso_establecimiento(establecimiento_id) AND ((created_by = auth.uid()) OR (get_mi_rol() = ANY (ARRAY['ADMINISTRADOR'::text, 'PROFESIONAL'::text])))) CHECK (tiene_acceso_establecimiento(establecimiento_id) AND ((created_by = auth.uid()) OR (get_mi_rol() = ANY (ARRAY['ADMINISTRADOR'::text, 'PROFESIONAL'::text]))))
+04_policy|public.perfiles.bit56_perfiles_insert_restrictiva|RESTRICTIVE INSERT TO authenticated USING - CHECK (is_admin() OR ((id = auth.uid()) AND (rol = 'OPERADOR_CAMPO'::text) AND (activo = false)))
+04_policy|public.perfiles.perfiles_insert|PERMISSIVE INSERT TO authenticated USING - CHECK ((id = auth.uid()) OR is_admin())
+04_policy|public.perfiles.perfiles_select|PERMISSIVE SELECT TO authenticated USING ((id = auth.uid()) OR is_admin()) CHECK -
+04_policy|public.perfiles.perfiles_update|PERMISSIVE UPDATE TO authenticated USING ((id = auth.uid()) OR is_admin()) CHECK ((id = auth.uid()) OR is_admin())
+04_policy|storage.objects.bit56_fotos_delete_restrictiva|RESTRICTIVE DELETE TO authenticated USING ((get_mi_rol() <> 'ASISTENTE_VETERINARIO'::text) OR ((bucket_id = 'paciente-fotos'::text) AND bit56_foto_puede_compensar(name))) CHECK -
+04_policy|storage.objects.bit56_fotos_insert_restrictiva|RESTRICTIVE INSERT TO authenticated USING - CHECK ((get_mi_rol() <> 'ASISTENTE_VETERINARIO'::text) OR ((bucket_id = 'paciente-fotos'::text) AND bit56_foto_puede_subir(name)))
+04_policy|storage.objects.paciente_fotos_delete_propio_no_referenciado|PERMISSIVE DELETE TO authenticated USING ((bucket_id = 'paciente-fotos'::text) AND (owner_id = (auth.uid())::text) AND tiene_acceso_establecimiento((split_part(name, '/'::text, 1))::uuid) AND (NOT (EXISTS ( SELECT 1
+   FROM animales a
+  WHERE (a.foto_path = objects.name))))) CHECK -
+04_policy|storage.objects.paciente_fotos_delete_reemplazo_rol_establecimiento|PERMISSIVE DELETE TO authenticated USING ((bucket_id = 'paciente-fotos'::text) AND (get_mi_rol() = ANY (ARRAY['ADMINISTRADOR'::text, 'PROFESIONAL'::text])) AND tiene_acceso_establecimiento((split_part(name, '/'::text, 1))::uuid) AND (NOT (EXISTS ( SELECT 1
+   FROM animales a
+  WHERE (a.foto_path = objects.name))))) CHECK -
+04_policy|storage.objects.paciente_fotos_insert|PERMISSIVE INSERT TO authenticated USING - CHECK ((bucket_id = 'paciente-fotos'::text) AND tiene_acceso_establecimiento((split_part(name, '/'::text, 1))::uuid))
+04_policy|storage.objects.paciente_fotos_select|PERMISSIVE SELECT TO authenticated USING ((bucket_id = 'paciente-fotos'::text) AND tiene_acceso_establecimiento((split_part(name, '/'::text, 1))::uuid)) CHECK -
+05_acl_tabla|animales|{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}
+05_acl_tabla|establecimientos|{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}
+05_acl_tabla|establecimientos_usuarios|{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}
+05_acl_tabla|novedades_establecimiento|{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}
+05_acl_tabla|perfiles|{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}
+07_funcion|get_mi_rol()|owner=postgres acl={postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres}
+CREATE OR REPLACE FUNCTION public.get_mi_rol()
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$ SELECT p.rol FROM public.perfiles p WHERE p.id=auth.uid() $function$
+
+07_funcion|is_admin()|owner=postgres acl={postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres}
+CREATE OR REPLACE FUNCTION public.is_admin()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$ SELECT EXISTS(SELECT 1 FROM public.perfiles WHERE id=auth.uid() AND rol='ADMINISTRADOR' AND activo) $function$
+
+07_funcion|tiene_acceso_establecimiento(uuid)|owner=postgres acl={postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres}
+CREATE OR REPLACE FUNCTION public.tiene_acceso_establecimiento(est_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$ SELECT EXISTS (
+  SELECT 1 FROM public.perfiles p
+  WHERE p.id=auth.uid() AND p.activo
+    AND (p.rol='ADMINISTRADOR' OR EXISTS (
+      SELECT 1 FROM public.establecimientos_usuarios eu
+      WHERE eu.perfil_id=p.id AND eu.establecimiento_id=est_id
+    ))
+) $function$
+
+08_nombres_libres|funciones public.bit72*|libre
+08_nombres_libres|tabla public.emisiones_informe|libre
+09_bucket|paciente-fotos|public=false limite=8388608 mime=image/jpeg,image/png,image/webp,image/heic
+10_default_privileges|postgres objtype=S|{postgres=rwU/postgres,anon=rwU/postgres,authenticated=rwU/postgres,service_role=rwU/postgres}
+10_default_privileges|postgres objtype=f|{postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+10_default_privileges|postgres objtype=r|{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}
+10_default_privileges|supabase_admin objtype=S|{postgres=rwU/supabase_admin,anon=rwU/supabase_admin,authenticated=rwU/supabase_admin,service_role=rwU/supabase_admin}
+10_default_privileges|supabase_admin objtype=f|{postgres=X/supabase_admin,anon=X/supabase_admin,authenticated=X/supabase_admin,service_role=X/supabase_admin}
+10_default_privileges|supabase_admin objtype=r|{postgres=arwdDxtm/supabase_admin,anon=arwdDxtm/supabase_admin,authenticated=arwdDxtm/supabase_admin,service_role=arwdDxtm/supabase_admin}
+11_servidor|server_version|17.12

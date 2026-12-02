@@ -1,0 +1,84 @@
+NOTICE:  database "lab72" does not exist, skipping
+PASS S1 sin BIT-19 aborta sin mutar
+P1 postgres sin JWT|OK
+P2 BIT-19 aplicada (tabla puente)|OK
+P3 tabla emisiones_informe libre|OK
+P4 funciones bit72 libres|OK
+P5 funciones de acceso presentes|OK
+P6 columnas requeridas (16)|OK
+P7 columnas que lee el informe|OK
+P8 bucket paciente-fotos privado|OK
+P9 tipos: ids uuid y activo boolean|OK
+PASS G1 preflight sin STOP
+PASS G2 migracion aplica
+PASS G3 reaplicar aborta
+Q1 tabla con RLS|OK
+Q2 columnas exactas, sin datos personales ni archivo|OK
+Q3 authenticated solo SELECT|OK
+Q4 anon y service_role sin privilegios|OK
+Q5 unica policy, de lectura|OK
+Q6 dos funciones definer con search_path fijo|OK
+Q7 execute solo authenticated|OK
+Q8 sin claves foraneas (no bloquea eliminar Novedades)|OK
+PASS G4 postflight
+PASS G5 funciones, policies y ACL previas intactas
+PASS RB1 reversion sin emisiones limpia
+PASS RB2 reaplicar tras reversion
+PASS S0 robo E1
+PASS S0 robo E2
+PASS P1 profesional emite por si
+PASS P2 admin emite eligiendo profesional
+PASS P3 operador denegado
+PASS P4 asistente denegado
+PASS P5 profesional inactiva denegada
+PASS P6 profesional de otro establecimiento
+PASS P7 anon sin execute
+PASS P8 authenticated sin identidad
+PASS F1 profesional no firma por otra persona
+PASS F2 admin: firmante admin no elegible
+PASS F3 admin: firmante inactiva
+PASS F4 admin: firmante sin el establecimiento
+PASS F5 admin: firmante operador
+PASS F6 admin lista elegibles E1 (solo profesional activa asignada)
+PASS F7 admin lista elegibles E2
+PASS F8 profesional solo se ve a si
+PASS F9 operador no lista
+PASS F10 ajena no lista
+PASS F11 anon no lista
+PASS C1 no es robo
+PASS C2 formato desconocido
+PASS C3 lista incompleta de Pacientes
+PASS C4 Paciente de mas
+PASS C5 orden distinto es el mismo conjunto
+PASS C6 marca de actualizacion distinta
+PASS C7 inexistente responde como ajena
+PASS I0 base
+PASS I1 reintento con la misma clave
+PASS I2 no duplica
+PASS I3 reintento devuelve el mismo id y nueva=false
+PASS I4 misma clave para otra Novedad
+PASS I5 misma clave de otro actor es otra emision
+PASS R1 admin lee todas
+PASS R2 profesional E2 no lee las de E1
+PASS R3 operador no lee
+PASS R4 asistente no lee
+PASS R5 anon sin privilegio
+PASS W1 admin sin INSERT directo
+PASS W2 admin sin UPDATE
+PASS W3 admin sin DELETE
+PASS W4 service_role sin lectura
+PASS T1 Paciente trasladado sin acceso: no se emite incompleto
+PASS T2 admin (con acceso) si puede
+PASS T3 otra especie
+PASS T4 especie no informada se admite
+PASS V1 desactivada: ni reintento
+PASS V2 desactivada no lee
+PASS D1 en Papelera no se emite
+PASS D2 la traza se conserva
+PASS D3 eliminacion definitiva no bloqueada y traza intacta
+PASS N1 columnas sin datos personales
+RESUMEN pass=53 fail=0
+PASS T suite SQL
+PASS RB3 con emisiones aborta sin mutar
+PASS CC1 reintento concurrente: una emision, mismo id
+FALLOS_DEL_CORREDOR=0

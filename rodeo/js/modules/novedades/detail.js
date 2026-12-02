@@ -9,7 +9,7 @@ import { escapeHtml } from '../../dashboard.js';
 import { etiquetaPaciente } from '../../services/paciente-label.js';
 import { pacientesDeNovedad, detalleSecundario, causasDeNovedad } from './seleccion.js';
 import { bloquearSiEsAjeno } from '../../services/contexto.js';
-import { puedeEditarNovedad } from '../../services/permisos.js';
+import { puedeEditarNovedad, puedeGenerarInformeFormal } from '../../services/permisos.js';
 
 function campo(etiqueta, valor, { vacio = 'No informado' } = {}) {
   const hayValor = valor !== null && valor !== undefined && String(valor).trim() !== '';
@@ -72,7 +72,10 @@ export async function mountNovedadDetail(contenedor, ctx, id) {
     <div class="rodeo-card rodeo-ficha">
       <div class="rodeo-card-header">
         <h2>Novedad — ${escapeHtml(novedad.fecha)}</h2>
-        ${puedeEditar ? `<a class="rodeo-btn" href="#novedades/editar/${novedad.id}">Editar</a>` : ''}
+        <div class="nv-acciones-cabecera">
+          ${multi && novedad.tipo === 'robo' && puedeGenerarInformeFormal(ctx.perfil) ? `<a class="rodeo-btn" href="#informes/robo/${novedad.id}">Crear informe</a>` : ''}
+          ${puedeEditar ? `<a class="rodeo-btn" href="#novedades/editar/${novedad.id}">Editar</a>` : ''}
+        </div>
       </div>
 
       <div class="rodeo-ficha-grid">

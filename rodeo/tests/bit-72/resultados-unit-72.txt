@@ -1,0 +1,50 @@
+✔ normalizar quita tildes y mayúsculas (1.4767ms)
+✔ filtrarPacientes: por nombre, ID, sexo y pelaje (sin tildes); vacío = todos (0.7484ms)
+✔ detalleSecundario muestra solo datos reales (0.1243ms)
+✔ alternar agrega, quita y conserva el orden de elección (0.1585ms)
+✔ alternar respeta el tope y no muta la entrada (0.2093ms)
+✔ validarSeleccion: Robo exige al menos un Paciente; otros tipos aceptan 0..N (0.1846ms)
+✔ pacientesDeNovedad: tabla puente ordenada; sin ella, espejo animal_id; sin nada, vacío (0.2268ms)
+✔ resumenPacientes compacta el listado (0.1423ms)
+✔ vinculadosFueraDelPool detecta Pacientes de otro establecimiento ya vinculados (0.1477ms)
+✔ BIT-19-02: Robo y Fallecimiento exigen Paciente; los demas tipos no (0.1787ms)
+✔ normalizarCausas: solo aplica a Fallecimiento; recorta; ignora vacios y Pacientes no seleccionados (0.2145ms)
+✔ normalizarCausas: tope de caracteres en el hecho y por Paciente (0.1113ms)
+✔ causasDeNovedad toma las causas propias de los vinculos leidos (0.1373ms)
+✔ elegibilidad: Robo con todos sus vínculos; nunca degrada al espejo animal_id (1.2936ms)
+✔ datos: denunciante obligatorio solo nombre y vínculo; DNI y resto opcionales (0.8639ms)
+✔ descripción visual: solo sexo y pelaje registrados (0.173ms)
+✔ modelo: todos los Pacientes en orden, faltantes explícitos y sin datos de Tutor ni domicilio (7.9378ms)
+✔ redacción: no afirma denuncia presentada, separa denunciante y firmante y no simula firma (7.3204ms)
+✔ vista previa y emitido comparten maquetación; cambia solo la identificación (5.8888ms)
+✔ paginación A4 con 1 Pacientes: tarjetas y fotos enteras, numeración correcta (2.2967ms)
+✔ paginación A4 con 2 Pacientes: tarjetas y fotos enteras, numeración correcta (1.8307ms)
+✔ paginación A4 con 6 Pacientes: tarjetas y fotos enteras, numeración correcta (2.5252ms)
+✔ paginación A4 con 12 Pacientes: tarjetas y fotos enteras, numeración correcta (3.3598ms)
+✔ paginación A4 con 100 Pacientes: tarjetas y fotos enteras, numeración correcta (15.9368ms)
+✔ fotos faltantes y proporciones extremas conservan la maquetación (2.933ms)
+✔ textos largos: el hecho fluye entre páginas sin perder contenido; palabras y nombres desmesurados no desbordan (61.2577ms)
+✔ bloques de responsables enteros en una página (33.0874ms)
+✔ texto fuera de WinAnsi se reemplaza y se cuenta; tildes y comillas se conservan (0.1968ms)
+✔ cambios de origen: la firma detecta edición del hecho, de un Paciente o de su foto (0.225ms)
+✔ PDF real A4 con 1 Pacientes: mismas páginas que la vista previa y texto legible (40.044ms)
+✔ PDF real A4 con 6 Pacientes: mismas páginas que la vista previa y texto legible (30.2029ms)
+✔ PDF real A4 con 100 Pacientes: mismas páginas que la vista previa y texto legible (100.6808ms)
+✔ PDF: una foto prevista y ausente detiene la generación (no se finge) (3.0898ms)
+✔ vista previa SVG: mismas operaciones, marca de agua y texto escapado (1.9921ms)
+✔ fotos: ausentes y fallidas se declaran; nunca detienen el informe (0.4921ms)
+✔ permisos: solo ADMINISTRADOR y PROFESIONAL activos (0.113ms)
+✔ no persistencia: el módulo no usa almacenamiento, consola, URL, WhatsApp ni destinos externos (1.5373ms)
+✔ librería PDF incluida: versión 4.2.1 sin modificar (1.0463ms)
+ℹ tests 38
+ℹ suites 0
+ℹ pass 38
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 442.377
+
+Regresion general: node --experimental-vm-modules --test rodeo/tests/*.test.mjs
+  main dd0b454: tests 44, pass 30, fail 14 (preexistentes, bit-70-06)
+  rama BIT-72 : tests 69, pass 55, fail 14 (los mismos; +25 BIT-72 en verde)

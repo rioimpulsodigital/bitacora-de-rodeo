@@ -1,0 +1,49 @@
+PASS login PROFESIONAL (viewport movil 390x844)
+PASS 106 fotos sinteticas en Storage privado
+PASS foto con orientacion EXIF 6 se endereza y reduce
+PASS Robos sinteticos de 12 y 100 Pacientes
+PASS entrada A: la ficha del Robo ofrece «Crear informe»
+PASS entrada A: el listado ofrece «Crear informe» en cada Robo
+PASS revision: 12 Pacientes, fotos y faltantes declarados
+PASS validacion: exige nombre y vinculo; DNI opcional
+PASS no se recolecta domicilio ni datos del Tutor
+PASS PROFESIONAL: responsable fijo en si mismo
+PASS campos sin autocompletado del navegador
+PASS sin desborde horizontal en movil
+PASS vista previa: varias paginas A4 con los 12 equinos
+PASS vista previa: datos del denunciante y sin registrar emision
+PASS emitir deshabilitado hasta confirmar la revision
+PASS al salir se libera: no quedan datos del denunciante en pantalla
+PASS al volver, el formulario esta vacio (nada persistido)
+PASS entrada B produce el mismo documento que la entrada A
+PASS emision registrada en el servidor (1)
+PASS traza minima: tipo, formato y actor
+PASS PDF descargado con nombre sin datos personales
+PASS PDF: contenido y datos del denunciante
+PASS PDF = vista previa (mismas palabras, salvo identificacion de emision)
+PASS PDF: mismas paginas que la vista previa
+INFO PDF 12 pacientes: 6 paginas, 351 KB
+PASS reemitir sin cambios no duplica la emision
+PASS compartir: solo el archivo PDF, sin texto ni datos aparte
+PASS compartir no registra otra emision ni entrega
+PASS sin Web Share: solo descarga y explicacion
+PASS cambio del hecho tras la vista previa: no emite y obliga a revisar
+PASS tras revisar, el contenido nuevo es una nueva emision (2)
+PASS Novedad eliminada: no emite y lo explica
+PASS navegador: nada del denunciante en almacenamiento, cookies ni URL
+PASS red: ninguna solicitud (URL o cuerpo) lleva datos del denunciante ni el lugar
+PASS red: el registro solo envia referencias
+PASS red: no se sube ningun PDF ni informe a Storage o tablas
+PASS consola: sin datos personales, enlaces firmados, excepciones ni violaciones CSP propias
+PASS sin solicitudes fuera del Laboratorio local
+PASS 100 Pacientes: todos presentes, fotos embebidas y paginas coherentes
+INFO PDF 100 pacientes: 35 paginas, 5.8 MB, flujo completo 4.8 s (equipo de escritorio)
+PASS Informe Diario operativo con la base migrada
+PASS Informe Mensual operativo
+PASS ADMINISTRADOR elige entre profesionales elegibles (no figura el propio admin)
+PASS ADMINISTRADOR emite
+PASS OPERADOR: Informes sin tarjeta de Robo; Diario/Mensual como antes
+PASS OPERADOR: la ficha no ofrece «Crear informe»
+PASS OPERADOR: ruta directa bloqueada
+PASS OPERADOR: el servidor deniega la RPC y no lee emisiones
+RESUMEN pass=46 fail=0

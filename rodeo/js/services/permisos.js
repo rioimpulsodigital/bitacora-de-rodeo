@@ -54,6 +54,12 @@ export function puedeEditarNovedad(perfil, novedad) {
   return perfil?.rol === 'OPERADOR_CAMPO' && Boolean(perfil.id) && novedad?.created_by === perfil.id;
 }
 
+// BIT-72: informes formales por evento (Robo). Solo ADMINISTRADOR y PROFESIONAL activos; la emisión la
+// vuelve a autorizar el servidor (bit72_registrar_emision_robo). No cambia Diario ni Mensual.
+export function puedeGenerarInformeFormal(perfil) {
+  return perfilActivo(perfil) && (perfil.rol === 'ADMINISTRADOR' || perfil.rol === 'PROFESIONAL');
+}
+
 export function puedeEditarPaciente(perfil) {
   return perfil?.rol === 'ADMINISTRADOR' || perfil?.rol === 'PROFESIONAL';
 }
