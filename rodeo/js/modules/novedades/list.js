@@ -1,7 +1,7 @@
 import { listNovedades, tipoLabel, soportaMultiPaciente } from './services.js';
 import { escapeHtml } from '../../dashboard.js';
 import { etiquetaPaciente } from '../../services/paciente-label.js';
-import { puedeEditarNovedad } from '../../services/permisos.js';
+import { puedeEditarNovedad, puedeGenerarInformeFormal } from '../../services/permisos.js';
 import { pacientesDeNovedad, resumenPacientes } from './seleccion.js';
 
 function fmt(isoDate) {
@@ -45,6 +45,7 @@ export async function mountNovedadesList(contenedor, ctx) {
             <td class="rodeo-table-acciones">
               <a href="#novedades/ver/${n.id}">Ver</a>
               ${puedeEditar ? ` <a href="#novedades/editar/${n.id}">Editar</a>` : ''}
+              ${multi && n.tipo === 'robo' && puedeGenerarInformeFormal(ctx.perfil) ? ` <a href="#informes/robo/${n.id}">Crear informe</a>` : ''}
             </td>
           </tr>`;
     };
