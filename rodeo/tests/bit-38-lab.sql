@@ -1,0 +1,321 @@
+-- Ejecutar solo en una base lab38*, aislada y sintética, después de la migración.
+BEGIN;
+DO $$ BEGIN
+  IF current_database() NOT LIKE 'lab38%' OR (SELECT count(*) FROM public.animales)<>0 THEN
+    RAISE EXCEPTION 'Solo en lab38 vacía';
+  END IF;
+END $$;
+
+INSERT INTO auth.users(id) VALUES
+ ('aaaaaaaa-0000-0000-0000-000000000001'),
+ ('aaaaaaaa-0000-0000-0000-000000000002'),
+ ('aaaaaaaa-0000-0000-0000-000000000003'),
+ ('aaaaaaaa-0000-0000-0000-000000000004'),
+ ('aaaaaaaa-0000-0000-0000-000000000005');
+INSERT INTO public.perfiles(id,nombre,rol,activo) VALUES
+ ('aaaaaaaa-0000-0000-0000-000000000001','Admin sintético','ADMINISTRADOR',true),
+ ('aaaaaaaa-0000-0000-0000-000000000002','Profesional sintético','PROFESIONAL',true),
+ ('aaaaaaaa-0000-0000-0000-000000000003','Operador sintético','OPERADOR_CAMPO',true),
+ ('aaaaaaaa-0000-0000-0000-000000000004','Asistente sintético','ASISTENTE_VETERINARIO',true),
+ ('aaaaaaaa-0000-0000-0000-000000000005','Profesional inactivo','PROFESIONAL',false);
+INSERT INTO public.establecimientos(id,nombre) VALUES
+ ('bbbbbbbb-0000-0000-0000-000000000001','Campo ficticio A'),
+ ('bbbbbbbb-0000-0000-0000-000000000002','Campo ficticio B');
+INSERT INTO public.establecimientos_usuarios(perfil_id,establecimiento_id)
+SELECT p.id,'bbbbbbbb-0000-0000-0000-000000000001'::uuid
+  FROM public.perfiles p WHERE p.rol<>'ADMINISTRADOR';
+INSERT INTO public.animales(id,establecimiento_actual_id,nombre)
+SELECT ('00000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,
+       'bbbbbbbb-0000-0000-0000-000000000001','Paciente ficticio '||i
+  FROM generate_series(1,20) i;
+INSERT INTO public.animales(id,establecimiento_actual_id,nombre) VALUES
+ ('00000000-0000-0000-0000-000000000021','bbbbbbbb-0000-0000-0000-000000000002','Paciente ajeno');
+INSERT INTO public.novedades_establecimiento(id,establecimiento_id,fecha,tipo,descripcion)
+VALUES
+ ('cccccccc-0000-0000-0000-000000000501','bbbbbbbb-0000-0000-0000-000000000001',current_date,'robo','Robo ficticio'),
+ ('cccccccc-0000-0000-0000-000000000502','bbbbbbbb-0000-0000-0000-000000000001',current_date,'fallecimiento','Fallecimiento ficticio');
+INSERT INTO public.novedades_animales(novedad_id,animal_id,establecimiento_id,orden)
+VALUES
+ ('cccccccc-0000-0000-0000-000000000501','00000000-0000-0000-0000-000000000001','bbbbbbbb-0000-0000-0000-000000000001',1),
+ ('cccccccc-0000-0000-0000-000000000501','00000000-0000-0000-0000-000000000002','bbbbbbbb-0000-0000-0000-000000000001',2),
+ ('cccccccc-0000-0000-0000-000000000502','00000000-0000-0000-0000-000000000003','bbbbbbbb-0000-0000-0000-000000000001',1);
+
+DO $$ BEGIN
+  IF EXISTS(SELECT 1 FROM public.paciente_estado) THEN
+    RAISE EXCEPTION 'Guardar Novedad no debe clasificar Pacientes';
+  END IF;
+END $$;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000001',true);
+DO $$ DECLARE i integer; BEGIN
+  FOR i IN 1..20 LOOP
+    PERFORM public.bit38_cambiar_estado(
+      ('00000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,
+      'bbbbbbbb-0000-0000-0000-000000000001','verificar_presencia',
+      'vivo','presente',NULL,current_date,'Verificado en campo',0);
+  END LOOP;
+END $$;
+SELECT public.bit38_confirmar_evento(
+ 'cccccccc-0000-0000-0000-000000000501','bbbbbbbb-0000-0000-0000-000000000001',
+ ARRAY['00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002']::uuid[],
+ ARRAY[1,1],current_date,'Robo verificado');
+RESET ROLE;
+DO $$ BEGIN
+  IF (SELECT count(*) FROM public.paciente_estado WHERE vital='vivo' AND presencia='presente')<>18
+     OR (SELECT count(*) FROM public.paciente_estado WHERE presencia='robado')<>2
+     OR (SELECT count(*) FROM public.animales WHERE establecimiento_actual_id='bbbbbbbb-0000-0000-0000-000000000001')<>20 THEN
+    RAISE EXCEPTION 'Conteo 20 -> 18 presentes / 2 robados falló';
+  END IF;
+END $$;
+
+SET LOCAL ROLE authenticated;
+SELECT public.bit38_cambiar_estado(
+ '00000000-0000-0000-0000-000000000001','bbbbbbbb-0000-0000-0000-000000000001',
+ 'confirmar_retorno','vivo','presente',NULL,current_date,'Regresó y se verificó vivo',2);
+RESET ROLE;
+DO $$ BEGIN
+  IF (SELECT count(*) FROM public.paciente_estado WHERE vital='vivo' AND presencia='presente')<>19
+     OR (SELECT count(*) FROM public.paciente_estado WHERE presencia='robado')<>1 THEN
+    RAISE EXCEPTION 'Conteo de retorno falló';
+  END IF;
+END $$;
+
+SET LOCAL ROLE authenticated;
+SELECT public.bit38_confirmar_evento(
+ 'cccccccc-0000-0000-0000-000000000502','bbbbbbbb-0000-0000-0000-000000000001',
+ ARRAY['00000000-0000-0000-0000-000000000003']::uuid[],ARRAY[1],current_date,'Fallecimiento verificado');
+RESET ROLE;
+DO $$ BEGIN
+  IF (SELECT count(*) FROM public.paciente_estado WHERE vital='vivo' AND presencia='presente')<>18
+     OR (SELECT count(*) FROM public.paciente_estado WHERE vital='fallecido')<>1
+     OR (SELECT count(*) FROM public.paciente_estado_historial WHERE animal_id='00000000-0000-0000-0000-000000000003')<>2 THEN
+    RAISE EXCEPTION 'Fallecimiento o historial falló';
+  END IF;
+END $$;
+
+SET LOCAL ROLE authenticated;
+SELECT public.bit38_cambiar_estado(
+ '00000000-0000-0000-0000-000000000003','bbbbbbbb-0000-0000-0000-000000000001',
+ 'rectificar','vivo','presente',NULL,current_date,'Se corrigió el fallecimiento erróneo',2);
+DO $$ DECLARE rechazado boolean:=false; BEGIN
+  BEGIN
+    PERFORM public.bit38_cambiar_estado(
+      '00000000-0000-0000-0000-000000000002','bbbbbbbb-0000-0000-0000-000000000001',
+      'confirmar_retorno','vivo','presente',NULL,current_date-1,'Fecha anterior al Robo',2);
+  EXCEPTION WHEN invalid_parameter_value THEN rechazado:=true; END;
+  IF NOT rechazado THEN RAISE EXCEPTION 'Fecha efectiva anterior al estado aceptada'; END IF;
+END $$;
+DO $$ DECLARE rechazado boolean:=false; BEGIN
+  BEGIN
+    PERFORM public.bit38_cambiar_estado(
+      '00000000-0000-0000-0000-000000000001','bbbbbbbb-0000-0000-0000-000000000001',
+      'confirmar_retorno','vivo','presente',NULL,current_date,'Retorno duplicado',1);
+  EXCEPTION WHEN SQLSTATE '40001' THEN rechazado:=true; END;
+  IF NOT rechazado THEN RAISE EXCEPTION 'Versión obsoleta aceptada'; END IF;
+END $$;
+DO $$ DECLARE rechazado boolean:=false; BEGIN
+  BEGIN
+    PERFORM public.bit38_confirmar_evento(
+      'cccccccc-0000-0000-0000-000000000501','bbbbbbbb-0000-0000-0000-000000000001',
+      ARRAY['00000000-0000-0000-0000-000000000001']::uuid[],ARRAY[3],current_date,'Repetición del Robo');
+  EXCEPTION WHEN unique_violation THEN rechazado:=true; END;
+  IF NOT rechazado THEN RAISE EXCEPTION 'Evento duplicado aceptado'; END IF;
+END $$;
+DO $$ DECLARE rechazado boolean:=false; BEGIN
+  BEGIN
+    PERFORM public.bit38_confirmar_evento(
+      'cccccccc-0000-0000-0000-000000000501','bbbbbbbb-0000-0000-0000-000000000001',
+      ARRAY['00000000-0000-0000-0000-000000000004']::uuid[],ARRAY[1],current_date,'Paciente no vinculado');
+  EXCEPTION WHEN invalid_parameter_value THEN rechazado:=true; END;
+  IF NOT rechazado THEN RAISE EXCEPTION 'Paciente no vinculado aceptado'; END IF;
+END $$;
+
+SELECT set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000003',true);
+DO $$ DECLARE rechazado boolean:=false; BEGIN
+  BEGIN
+    PERFORM public.bit38_cambiar_estado(
+      '00000000-0000-0000-0000-000000000004','bbbbbbbb-0000-0000-0000-000000000001',
+      'rectificar','desconocido','no_determinada',NULL,current_date,'Operador intenta cambiar',1);
+  EXCEPTION WHEN insufficient_privilege THEN rechazado:=true; END;
+  IF NOT rechazado THEN RAISE EXCEPTION 'Operador pudo cambiar estado'; END IF;
+END $$;
+SELECT set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000004',true);
+DO $$ DECLARE rechazado boolean:=false; BEGIN
+  BEGIN
+    PERFORM public.bit38_cambiar_estado(
+      '00000000-0000-0000-0000-000000000004','bbbbbbbb-0000-0000-0000-000000000001',
+      'rectificar','desconocido','no_determinada',NULL,current_date,'Asistente intenta cambiar',1);
+  EXCEPTION WHEN insufficient_privilege THEN rechazado:=true; END;
+  IF NOT rechazado THEN RAISE EXCEPTION 'Asistente pudo cambiar estado'; END IF;
+END $$;
+SELECT set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000002',true);
+DO $$ DECLARE rechazado boolean:=false; BEGIN
+  BEGIN
+    PERFORM public.bit38_cambiar_estado(
+      '00000000-0000-0000-0000-000000000021','bbbbbbbb-0000-0000-0000-000000000002',
+      'verificar_presencia','vivo','presente',NULL,current_date,'Profesional ajeno',0);
+  EXCEPTION WHEN insufficient_privilege THEN rechazado:=true; END;
+  IF NOT rechazado THEN RAISE EXCEPTION 'Profesional de otro establecimiento pudo cambiar estado'; END IF;
+  IF (SELECT count(*) FROM public.paciente_estado)<>20 THEN
+    RAISE EXCEPTION 'RLS reveló estado de otro establecimiento';
+  END IF;
+END $$;
+SELECT public.bit38_cambiar_estado(
+  '00000000-0000-0000-0000-000000000004','bbbbbbbb-0000-0000-0000-000000000001',
+  'rectificar','desconocido','no_determinada',NULL,current_date,'Profesional corrigió dato',1);
+DO $$ DECLARE rechazado boolean:=false; BEGIN
+  BEGIN
+    INSERT INTO public.paciente_estado(animal_id,vital,presencia,version,fecha_efectiva,ultima_accion)
+      VALUES('00000000-0000-0000-0000-000000000021','vivo','presente',1,current_date,'verificar_presencia');
+  EXCEPTION WHEN insufficient_privilege THEN rechazado:=true; END;
+  IF NOT rechazado THEN RAISE EXCEPTION 'Escritura directa de estado aceptada'; END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+  IF (SELECT count(*) FROM public.paciente_estado_historial)<>26 THEN
+    RAISE EXCEPTION 'Cambios rechazados alteraron historial';
+  END IF;
+END $$;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000005',true);
+DO $$ DECLARE rechazado boolean:=false; BEGIN
+  BEGIN
+    PERFORM public.bit38_cambiar_estado(
+      '00000000-0000-0000-0000-000000000005','bbbbbbbb-0000-0000-0000-000000000001',
+      'rectificar','desconocido','no_determinada',NULL,current_date,'Cuenta inactiva',1);
+  EXCEPTION WHEN insufficient_privilege THEN rechazado:=true; END;
+  IF NOT rechazado THEN RAISE EXCEPTION 'Cuenta inactiva pudo cambiar estado'; END IF;
+END $$;
+RESET ROLE;
+-- Casos complementarios: transiciones, atomicidad y privilegios.
+INSERT INTO public.novedades_establecimiento(id,establecimiento_id,fecha,tipo,descripcion)
+VALUES ('cccccccc-0000-0000-0000-000000000601','bbbbbbbb-0000-0000-0000-000000000001',current_date,'robo','Segundo Robo ficticio');
+INSERT INTO public.novedades_animales(novedad_id,animal_id,establecimiento_id,orden)
+VALUES
+ ('cccccccc-0000-0000-0000-000000000601','00000000-0000-0000-0000-000000000008','bbbbbbbb-0000-0000-0000-000000000001',1),
+ ('cccccccc-0000-0000-0000-000000000601','00000000-0000-0000-0000-000000000009','bbbbbbbb-0000-0000-0000-000000000001',2);
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000001',true);
+DO $$
+DECLARE
+  est constant uuid := 'bbbbbbbb-0000-0000-0000-000000000001';
+  a6 constant uuid := '00000000-0000-0000-0000-000000000006';
+  a7 constant uuid := '00000000-0000-0000-0000-000000000007';
+  a8 constant uuid := '00000000-0000-0000-0000-000000000008';
+  a9 constant uuid := '00000000-0000-0000-0000-000000000009';
+  rechazado boolean;
+  caso record;
+BEGIN
+  PERFORM public.bit38_cambiar_estado(a6,est,'rectificar','vivo','no_determinada',NULL,current_date,'Presencia sin verificar',1);
+  FOR caso IN SELECT * FROM (VALUES
+      ('fallecido','no_determinada'),('vivo','robado'),('desconocido','presente')) t(vital,presencia)
+  LOOP
+    rechazado := false;
+    BEGIN
+      PERFORM public.bit38_cambiar_estado(a7,est,'rectificar',caso.vital,caso.presencia,NULL,current_date,'Intento no permitido',1);
+    EXCEPTION WHEN invalid_parameter_value THEN rechazado := true; END;
+    IF NOT rechazado THEN RAISE EXCEPTION 'Rectificación no permitida aceptada: %/%',caso.vital,caso.presencia; END IF;
+  END LOOP;
+  rechazado := false;
+  BEGIN
+    PERFORM public.bit38_confirmar_evento('cccccccc-0000-0000-0000-000000000601',est,
+      ARRAY[a8,a9],ARRAY[1,99],current_date,'Lote con versión obsoleta');
+  EXCEPTION WHEN SQLSTATE '40001' THEN rechazado := true; END;
+  IF NOT rechazado OR (SELECT count(*) FROM public.paciente_estado
+       WHERE animal_id IN (a8,a9) AND version=1 AND presencia='presente')<>2 THEN
+    RAISE EXCEPTION 'Confirmación múltiple no atómica';
+  END IF;
+  PERFORM public.bit38_cambiar_estado(a8,est,'rectificar','desconocido','no_determinada',NULL,current_date,'Sin datos vitales',1);
+  PERFORM public.bit38_confirmar_evento('cccccccc-0000-0000-0000-000000000601',est,
+    ARRAY[a8],ARRAY[2],current_date,'Robo con vital desconocido');
+  IF (SELECT vital||'/'||presencia||'/'||ultima_accion FROM public.paciente_estado WHERE animal_id=a8)
+       <>'desconocido/robado/confirmar_robo' THEN
+    RAISE EXCEPTION 'Robo no conservó el estado vital';
+  END IF;
+  PERFORM public.bit38_cambiar_estado(a8,est,'confirmar_retorno','vivo','presente',NULL,current_date,'Regresó',3);
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+  IF has_function_privilege('anon','public.bit38_cambiar_estado(uuid,uuid,text,text,text,uuid,date,text,integer)','EXECUTE')
+     OR has_function_privilege('anon','public.bit38_confirmar_evento(uuid,uuid,uuid[],integer[],date,text)','EXECUTE')
+     OR has_table_privilege('anon','public.paciente_estado','SELECT')
+     OR has_table_privilege('anon','public.paciente_estado_historial','SELECT')
+     OR has_table_privilege('authenticated','public.paciente_estado','INSERT,UPDATE,DELETE')
+     OR has_table_privilege('authenticated','public.paciente_estado_historial','INSERT,UPDATE,DELETE') THEN
+    RAISE EXCEPTION 'Privilegios de más';
+  END IF;
+END $$;
+
+-- BIT-38-02: traslado real (BIT-70). El estado vigente y su procedencia mínima
+-- acompañan al Paciente; historial y Novedad de origen no se abren al destino.
+INSERT INTO auth.users(id) VALUES
+ ('aaaaaaaa-0000-0000-0000-000000000006'),
+ ('aaaaaaaa-0000-0000-0000-000000000007'),
+ ('aaaaaaaa-0000-0000-0000-000000000008');
+INSERT INTO public.perfiles(id,nombre,rol,activo) VALUES
+ ('aaaaaaaa-0000-0000-0000-000000000006','Profesional solo destino','PROFESIONAL',true),
+ ('aaaaaaaa-0000-0000-0000-000000000007','Profesional origen y destino','PROFESIONAL',true),
+ ('aaaaaaaa-0000-0000-0000-000000000008','Profesional ajeno','PROFESIONAL',true);
+INSERT INTO public.establecimientos(id,nombre) VALUES
+ ('bbbbbbbb-0000-0000-0000-000000000003','Campo ficticio C');
+INSERT INTO public.establecimientos_usuarios(perfil_id,establecimiento_id) VALUES
+ ('aaaaaaaa-0000-0000-0000-000000000006','bbbbbbbb-0000-0000-0000-000000000002'),
+ ('aaaaaaaa-0000-0000-0000-000000000007','bbbbbbbb-0000-0000-0000-000000000001'),
+ ('aaaaaaaa-0000-0000-0000-000000000007','bbbbbbbb-0000-0000-0000-000000000002'),
+ ('aaaaaaaa-0000-0000-0000-000000000008','bbbbbbbb-0000-0000-0000-000000000003');
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000001',true);
+SELECT public.bit70_trasladar_paciente('00000000-0000-0000-0000-000000000002',
+ 'bbbbbbbb-0000-0000-0000-000000000001','bbbbbbbb-0000-0000-0000-000000000002',NULL,NULL);
+CREATE TEMP TABLE bit38_vistas(caso text, estado integer, historial integer, novedad integer, vinculo integer) ON COMMIT DROP;
+DO $$
+DECLARE u record; a2 constant uuid := '00000000-0000-0000-0000-000000000002';
+BEGIN
+  FOR u IN SELECT * FROM (VALUES
+     ('destino','aaaaaaaa-0000-0000-0000-000000000006'),
+     ('ambos','aaaaaaaa-0000-0000-0000-000000000007'),
+     ('origen','aaaaaaaa-0000-0000-0000-000000000002'),
+     ('ajeno','aaaaaaaa-0000-0000-0000-000000000008')) t(caso,sub)
+  LOOP
+    PERFORM set_config('request.jwt.claim.sub',u.sub,true);
+    INSERT INTO bit38_vistas SELECT u.caso,
+      (SELECT count(*) FROM public.paciente_estado WHERE animal_id=a2),
+      (SELECT count(*) FROM public.paciente_estado_historial WHERE animal_id=a2),
+      (SELECT count(*) FROM public.novedades_establecimiento WHERE id='cccccccc-0000-0000-0000-000000000501'),
+      (SELECT count(*) FROM public.novedades_animales WHERE animal_id=a2);
+  END LOOP;
+END $$;
+DO $$ BEGIN
+  IF (SELECT string_agg(caso||':'||estado||'/'||historial||'/'||novedad||'/'||vinculo,' ' ORDER BY caso) FROM bit38_vistas)
+     <> 'ajeno:0/0/0/0 ambos:1/2/1/1 destino:1/0/0/0 origen:0/2/1/1' THEN
+    RAISE EXCEPTION 'Visibilidad tras traslado: %',
+      (SELECT string_agg(caso||':'||estado||'/'||historial||'/'||novedad||'/'||vinculo,' ' ORDER BY caso) FROM bit38_vistas);
+  END IF;
+END $$;
+SELECT set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000006',true);
+DO $$ BEGIN
+  IF (SELECT vital||'/'||presencia||'/'||ultima_accion||'/'||(fecha_efectiva=current_date)
+        FROM public.paciente_estado WHERE animal_id='00000000-0000-0000-0000-000000000002')
+       <>'vivo/robado/confirmar_robo/true' THEN
+    RAISE EXCEPTION 'El destino no ve la procedencia mínima';
+  END IF;
+  IF (SELECT count(*) FROM public.paciente_estado)<>1 THEN
+    RAISE EXCEPTION 'El destino puede enumerar estados ajenos';
+  END IF;
+END $$;
+SELECT public.bit38_cambiar_estado('00000000-0000-0000-0000-000000000002',
+ 'bbbbbbbb-0000-0000-0000-000000000002','confirmar_retorno','vivo','presente',NULL,current_date,'Regresó en destino',2);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM public.paciente_estado_historial WHERE animal_id='00000000-0000-0000-0000-000000000002')<>1 THEN
+    RAISE EXCEPTION 'El destino debe ver solo su propio cambio';
+  END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+  IF (SELECT string_agg(column_name,',' ORDER BY ordinal_position) FROM information_schema.columns
+       WHERE table_schema='public' AND table_name='paciente_estado')
+     <>'animal_id,vital,presencia,version,fecha_efectiva,ultima_accion,actualizado_at' THEN
+    RAISE EXCEPTION 'El estado vigente expone columnas no previstas';
+  END IF;
+END $$;
+ROLLBACK;

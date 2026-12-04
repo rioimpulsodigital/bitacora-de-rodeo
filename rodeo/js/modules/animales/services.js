@@ -107,7 +107,7 @@ export async function actualizarLote(id, campos) {
 export async function listAnimales(establecimientoId) {
   let q = supabase
     .from('animales')
-    .select('id, nombre, numero_identificacion, especie, sexo, personas(nombre)');
+    .select('id, nombre, numero_identificacion, especie, sexo, personas(nombre), paciente_estado(vital, presencia, version)');
   if (establecimientoId) q = q.eq('establecimiento_actual_id', establecimientoId);
   const { data, error } = await q.order('created_at', { ascending: false });
   if (error) throw error;
@@ -117,9 +117,52 @@ export async function listAnimales(establecimientoId) {
 export async function getAnimal(id) {
   const { data, error } = await supabase
     .from('animales')
-    .select('id, nombre, numero_identificacion, especie, sexo, pelaje, edad_aproximada_anios, foto_path, tutor_responsable_id, establecimiento_actual_id, fecha_nacimiento, notas, personas(id, nombre, telefono, email)')
+    .select('id, nombre, numero_identificacion, especie, sexo, pelaje, edad_aproximada_anios, foto_path, tutor_responsable_id, establecimiento_actual_id, fecha_nacimiento, notas, personas(id, nombre, telefono, email), paciente_estado(vital, presencia, version, fecha_efectiva, ultima_accion)')
     .eq('id', id)
     .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function getHistorialPaciente(animalId) {
+  const [estados, novedades, atenciones, observaciones] = await Promise.all([
+    supabase.from('paciente_estado_historial')
+      .select('id, version, accion, vital_anterior, presencia_anterior, vital_nuevo, presencia_nueva, fecha_efectiva, registrado_at, actor_id, motivo, novedad_id, novedad_referencia_id, perfiles(nombre)')
+      .eq('animal_id', animalId).order('version', { ascending: false }),
+    supabase.from('novedades_animales')
+      .select('novedad_id, novedades_establecimiento(id, fecha, tipo, descripcion, deleted_at)')
+      .eq('animal_id', animalId),
+    supabase.from('atenciones_clinicas')
+      .select('id, fecha, motivo, diagnostico, estado_validacion')
+      .eq('animal_id', animalId).order('fecha', { ascending: false }),
+    supabase.from('observaciones_campo')
+      .select('id, created_at, descripcion')
+      .eq('animal_id', animalId).order('created_at', { ascending: false }),
+  ]);
+  for (const respuesta of [estados, novedades, atenciones, observaciones]) {
+    if (respuesta.error) throw respuesta.error;
+  }
+  return {
+    estados: estados.data ?? [],
+    novedades: (novedades.data ?? []).map((v) => v.novedades_establecimiento).filter((n) => n && !n.deleted_at)
+      .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))),
+    atenciones: atenciones.data ?? [],
+    observaciones: observaciones.data ?? [],
+  };
+}
+
+export async function cambiarEstadoPaciente(campos) {
+  const { data, error } = await supabase.rpc('bit38_cambiar_estado', {
+    p_animal_id: campos.animalId,
+    p_establecimiento_id: campos.establecimientoId,
+    p_accion: campos.accion,
+    p_nuevo_vital: campos.vital,
+    p_nueva_presencia: campos.presencia,
+    p_novedad_id: campos.novedadId || null,
+    p_fecha_efectiva: campos.fechaEfectiva,
+    p_motivo: campos.motivo,
+    p_version_esperada: campos.versionEsperada,
+  });
   if (error) throw error;
   return data;
 }
