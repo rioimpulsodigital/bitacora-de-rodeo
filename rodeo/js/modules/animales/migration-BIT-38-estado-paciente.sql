@@ -140,7 +140,9 @@ BEGIN
        OR p_nuevo_vital IS DISTINCT FROM v_vital OR p_nueva_presencia<>'robado') THEN
       RAISE EXCEPTION 'Robo incompatible con el estado actual' USING ERRCODE='22023';
     END IF;
-    IF p_accion='confirmar_fallecimiento' AND (v_vital='fallecido' OR v_presencia='robado'
+    -- BIT-38-03: un Robado hallado fallecido se confirma directo, sin retorno previo;
+    -- queda sin presencia actual y el Robo se conserva en el historial.
+    IF p_accion='confirmar_fallecimiento' AND (v_vital='fallecido'
        OR p_nuevo_vital<>'fallecido' OR p_nueva_presencia<>'no_determinada') THEN
       RAISE EXCEPTION 'Fallecimiento incompatible con el estado actual' USING ERRCODE='22023';
     END IF;

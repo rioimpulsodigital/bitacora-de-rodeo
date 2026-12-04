@@ -5,7 +5,7 @@
 // que ya ve la fila (mismo alcance que listNovedades, sin ampliar nada).
 
 import { getNovedad, tipoLabel, soportaMultiPaciente, getFotosFirmadas, confirmarEstadoDesdeNovedad } from './services.js';
-import { estadoDe, etiquetaEstado } from '../animales/estado-model.js';
+import { estadoDe, etiquetaEstado, elegibleParaEvento } from '../animales/estado-model.js';
 import { escapeHtml } from '../../dashboard.js';
 import { etiquetaPaciente } from '../../services/paciente-label.js';
 import { pacientesDeNovedad, detalleSecundario, causasDeNovedad } from './seleccion.js';
@@ -49,11 +49,8 @@ function hoyLocal() {
 }
 
 function seccionConfirmacion(novedad, pacientes) {
-  const elegibles = pacientes.filter((a) => {
-    const e = estadoDe(a);
-    return a.establecimiento_actual_id === novedad.establecimiento_id
-      && e.vital !== 'fallecido' && e.presencia !== 'robado';
-  });
+  const elegibles = pacientes.filter((a) => a.establecimiento_actual_id === novedad.establecimiento_id
+    && elegibleParaEvento(novedad.tipo, estadoDe(a)));
   if (!elegibles.length) return '<p class="rodeo-ficha-vacio">No hay Pacientes vinculados elegibles para confirmar.</p>';
   return `<section class="rodeo-ficha-campo"><h3>Confirmar ${escapeHtml(tipoLabel(novedad.tipo))} en el estado operativo</h3>
     <p>El registro de la Novedad no cambia el estado. Seleccioná solo los Pacientes verificados.</p>

@@ -1,6 +1,7 @@
 #!/bin/sh
 # BIT-38 — Prepara el Laboratorio local, corre la prueba de interfaz y lo devuelve a su estado previo.
 # Uso (Git Bash, raiz del repo, Laboratorio iniciado): sh rodeo/tests/bit-38-e2e-lab.sh [carpeta-de-capturas]
+# Con BIT38_FRONT_BASE=<commit> sirve ese frontend anterior sobre la base migrada y prueba compatibilidad.
 # Solo la base sintetica 'postgres' del Laboratorio. Nunca Produccion.
 set -u
 export MSYS_NO_PATHCONV=1
@@ -35,6 +36,7 @@ DELETE FROM public.novedades_establecimiento WHERE descripcion LIKE '%E2E38%';
 SQL
   $P < $N/rollback-BIT-19-novedades-multi-animal.sql
   $P <<'SQL'
+UPDATE public.perfiles SET rol='OPERADOR_CAMPO' WHERE nombre='Operador Ficticio';
 DROP TABLE IF EXISTS public.bit19_respaldo_vinculos, public.bit19_respaldo_novedades;
 ALTER TABLE public.novedades_establecimiento DROP CONSTRAINT IF EXISTS novedades_establecimiento_tipo_check;
 ALTER TABLE public.observaciones_campo DROP COLUMN IF EXISTS created_at;
@@ -64,6 +66,7 @@ ALTER TABLE public.animales ALTER COLUMN nombre DROP NOT NULL;
 SQL
 $P < $N/migration-BIT-19-novedades-multi-animal.sql || exit 1
 $P < $I/migration-BIT-72-emisiones-informe.sql || exit 1
+echo "### paridad BIT-38"; $P -At -F ' | ' < $A/paridad-BIT-38-estado-paciente.sql
 echo "### preflight BIT-38"; $P -At -F ' | ' < $A/preflight-BIT-38-estado-paciente.sql
 $P < $A/migration-BIT-38-estado-paciente.sql || exit 1
 echo "### postflight BIT-38"; $P -At -F ' | ' < $A/postflight-BIT-38-estado-paciente.sql
@@ -74,8 +77,21 @@ UPDATE public.establecimientos SET catastro_equino_habilitado=true WHERE id='111
 NOTIFY pgrst, 'reload schema';
 SQL
 powershell -NoProfile -ExecutionPolicy Bypass -File "$LAB/scripts/sync-frontend.ps1" || exit 1
+PRUEBA=rodeo/tests/bit-38-e2e-lab.mjs
+if [ -n "${BIT38_FRONT_BASE:-}" ]; then
+  echo "### frontend anterior $BIT38_FRONT_BASE"
+  mkdir "$TMP/base" && git archive "$BIT38_FRONT_BASE" rodeo js css img index.html login.html | tar -x -C "$TMP/base" || exit 1
+  rm -f "$LAB/frontend/rodeo/js/modules/animales/estado-model.js"
+  cp -r "$TMP/base/." "$LAB/frontend/" || exit 1
+  # El cliente debe volver a apuntar a la API local.
+  node "$LAB/scripts/build-client.mjs" || exit 1
+  grep -q '127.0.0.1:25421' "$LAB/frontend/js/core/supabase-client.js" || exit 1
+  cmp -s "$TMP/base/rodeo/js/modules/animales/detail.js" "$LAB/frontend/rodeo/js/modules/animales/detail.js" || exit 1
+  echo "PASS copia web con frontend anterior y cliente local"
+  PRUEBA=rodeo/tests/bit-38-compat-base.mjs
+fi
 node "$LAB/scripts/serve.mjs" > "$TMP/serve.log" 2>&1 &
 SERVIDOR=$!
 node -e "setTimeout(()=>{},3000)"
 echo "### interfaz"
-node rodeo/tests/bit-38-e2e-lab.mjs "${1:-}"
+node $PRUEBA "${1:-}"

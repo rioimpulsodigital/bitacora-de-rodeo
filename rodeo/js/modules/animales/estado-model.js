@@ -23,12 +23,22 @@ export function etiquetaAccion(accion) {
   return ETIQUETA_ACCION[accion] ?? 'Cambio confirmado';
 }
 
+const TIPO_SUSTENTO = { confirmar_robo: 'robo', confirmar_fallecimiento: 'fallecimiento' };
+
 // El cambio que sustenta el estado vigente solo puede evaluarse si es visible
 // con los permisos actuales (tras un traslado el historial de origen no lo es).
+// Deja de respaldarlo si la Novedad ya no está activa o vinculada, o cambió de tipo.
 export function sustentoInactivo(estado, cambios, novedadesActivas) {
   const cambio = cambios.find((c) => c.version === estado.version);
   if (!cambio?.novedad_referencia_id) return false;
-  return !novedadesActivas.some((n) => n.id === cambio.novedad_referencia_id);
+  const novedad = novedadesActivas.find((n) => n.id === cambio.novedad_referencia_id);
+  return !novedad || novedad.tipo !== TIPO_SUSTENTO[cambio.accion];
+}
+
+// Pacientes que una Novedad de Robo o Fallecimiento puede confirmar según su estado.
+export function elegibleParaEvento(tipo, estado) {
+  if (estado.vital === 'fallecido') return false;
+  return tipo === 'fallecimiento' || estado.presencia !== 'robado';
 }
 
 export function contarEstados(animales) {

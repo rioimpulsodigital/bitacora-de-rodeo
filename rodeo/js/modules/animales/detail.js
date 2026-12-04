@@ -42,7 +42,7 @@ function seccionEstado(animal, historial, novedades, puedeConfirmar) {
     <h3>Estado operativo</h3>
     <p><strong>${escapeHtml(etiquetaEstado(estado))}</strong> · Vital: ${escapeHtml(estado.vital)} · Presencia: ${escapeHtml(estado.presencia)}</p>
     ${estado.version > 0 ? `<p>Último cambio confirmado: ${escapeHtml(etiquetaAccion(estado.ultima_accion))} · efectivo ${escapeHtml(estado.fecha_efectiva)}</p>` : '<p class="rodeo-ficha-vacio">Sin confirmación registrada.</p>'}
-    ${sustentoInactivo(estado, historial, novedades) ? '<p class="rodeo-error" role="status">La Novedad que sustentó este estado ya no está activa para este Paciente. El estado no cambió: revisalo y rectificalo si corresponde.</p>' : ''}
+    ${sustentoInactivo(estado, historial, novedades) ? '<p class="rodeo-error" role="status">La Novedad que sustentó este estado ya no lo respalda: fue retirada, desvinculada o cambió de tipo. El estado no cambió: revisalo y rectificalo si corresponde.</p>' : ''}
     ${puedeConfirmar ? `<form id="rodeo-estado-form" class="rodeo-estado-form">
       <label>Acción<select class="form-field" name="accion">${opciones}</select></label>
       <label data-solo-rectificar>Estado al rectificar<select class="form-field" name="rectificacion">

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { contarEstados, etiquetaEstado, etiquetaAccion, sustentoInactivo } from '../js/modules/animales/estado-model.js';
+import { contarEstados, etiquetaEstado, etiquetaAccion, sustentoInactivo, elegibleParaEvento } from '../js/modules/animales/estado-model.js';
 
 test('los conteos derivan de los pacientes sin perder registros', () => {
   const pacientes = Array.from({ length: 20 }, (_, i) => ({
@@ -31,9 +31,28 @@ test('el tipo de cambio se muestra sin datos privados', () => {
 
 test('advierte solo si el cambio vigente es visible y su Novedad dejó de estar activa', () => {
   const estado = { version: 2 };
-  const cambios = [{ version: 2, novedad_referencia_id: 'n1' }, { version: 1 }];
-  assert.equal(sustentoInactivo(estado, cambios, [{ id: 'n1' }]), false);
+  const cambios = [{ version: 2, accion: 'confirmar_robo', novedad_referencia_id: 'n1' }, { version: 1 }];
+  assert.equal(sustentoInactivo(estado, cambios, [{ id: 'n1', tipo: 'robo' }]), false);
   assert.equal(sustentoInactivo(estado, cambios, []), true);
   assert.equal(sustentoInactivo(estado, [], []), false);
   assert.equal(sustentoInactivo({ version: 3 }, cambios, []), false);
+});
+
+test('advierte si la Novedad visible cambió a un tipo incompatible', () => {
+  const cambio = (accion) => [{ version: 1, accion, novedad_referencia_id: 'n1' }];
+  const con = (accion, tipo) => sustentoInactivo({ version: 1 }, cambio(accion), [{ id: 'n1', tipo }]);
+  assert.equal(con('confirmar_robo', 'otro'), true);
+  assert.equal(con('confirmar_robo', 'fallecimiento'), true);
+  assert.equal(con('confirmar_fallecimiento', 'robo'), true);
+  assert.equal(con('confirmar_fallecimiento', 'fallecimiento'), false);
+});
+
+test('un Robado es elegible para Fallecimiento y no para un nuevo Robo', () => {
+  const robado = { vital: 'vivo', presencia: 'robado' };
+  assert.equal(elegibleParaEvento('fallecimiento', robado), true);
+  assert.equal(elegibleParaEvento('robo', robado), false);
+  const fallecido = { vital: 'fallecido', presencia: 'no_determinada' };
+  assert.equal(elegibleParaEvento('fallecimiento', fallecido), false);
+  assert.equal(elegibleParaEvento('robo', fallecido), false);
+  assert.equal(elegibleParaEvento('robo', { vital: 'desconocido', presencia: 'no_determinada' }), true);
 });

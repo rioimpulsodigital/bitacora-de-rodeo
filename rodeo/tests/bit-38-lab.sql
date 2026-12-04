@@ -246,6 +246,92 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- BIT-38-03: Robado hallado fallecido. Confirmación directa y casos negativos.
+INSERT INTO public.novedades_establecimiento(id,establecimiento_id,fecha,tipo,descripcion) VALUES
+ ('cccccccc-0000-0000-0000-000000000701','bbbbbbbb-0000-0000-0000-000000000001',current_date-5,'robo','Robo previo ficticio'),
+ ('cccccccc-0000-0000-0000-000000000702','bbbbbbbb-0000-0000-0000-000000000001',current_date-5,'fallecimiento','Hallazgo ficticio'),
+ ('cccccccc-0000-0000-0000-000000000703','bbbbbbbb-0000-0000-0000-000000000001',current_date,'fallecimiento','Segundo hallazgo ficticio');
+INSERT INTO public.novedades_animales(novedad_id,animal_id,establecimiento_id,orden) VALUES
+ ('cccccccc-0000-0000-0000-000000000701','00000000-0000-0000-0000-000000000010','bbbbbbbb-0000-0000-0000-000000000001',1),
+ ('cccccccc-0000-0000-0000-000000000701','00000000-0000-0000-0000-000000000011','bbbbbbbb-0000-0000-0000-000000000001',2),
+ ('cccccccc-0000-0000-0000-000000000702','00000000-0000-0000-0000-000000000010','bbbbbbbb-0000-0000-0000-000000000001',1),
+ ('cccccccc-0000-0000-0000-000000000702','00000000-0000-0000-0000-000000000011','bbbbbbbb-0000-0000-0000-000000000001',2),
+ ('cccccccc-0000-0000-0000-000000000703','00000000-0000-0000-0000-000000000010','bbbbbbbb-0000-0000-0000-000000000001',1);
+INSERT INTO auth.users(id) VALUES ('aaaaaaaa-0000-0000-0000-000000000009');
+INSERT INTO public.perfiles(id,nombre,rol,activo) VALUES
+ ('aaaaaaaa-0000-0000-0000-000000000009','Profesional sin este campo','PROFESIONAL',true);
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000002',true);
+SELECT public.bit38_confirmar_evento('cccccccc-0000-0000-0000-000000000701','bbbbbbbb-0000-0000-0000-000000000001',
+ ARRAY['00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000011']::uuid[],ARRAY[1,1],current_date,'Robo comprobado');
+DO $$
+DECLARE
+  est constant uuid := 'bbbbbbbb-0000-0000-0000-000000000001';
+  nov constant uuid := 'cccccccc-0000-0000-0000-000000000702';
+  a10 constant uuid := '00000000-0000-0000-0000-000000000010';
+  a11 constant uuid := '00000000-0000-0000-0000-000000000011';
+  caso record;
+  codigo text;
+BEGIN
+  FOR caso IN SELECT * FROM (VALUES
+     ('fecha anterior al Robo','aaaaaaaa-0000-0000-0000-000000000002',nov,ARRAY[a10],ARRAY[2],current_date-1,'22023'),
+     ('versión obsoleta','aaaaaaaa-0000-0000-0000-000000000002',nov,ARRAY[a10],ARRAY[1],current_date,'40001'),
+     ('lote con una versión obsoleta','aaaaaaaa-0000-0000-0000-000000000002',nov,ARRAY[a10,a11],ARRAY[2,9],current_date,'40001'),
+     ('Paciente no vinculado','aaaaaaaa-0000-0000-0000-000000000002','cccccccc-0000-0000-0000-000000000703'::uuid,ARRAY[a11],ARRAY[2],current_date,'22023'),
+     ('operador','aaaaaaaa-0000-0000-0000-000000000003',nov,ARRAY[a10],ARRAY[2],current_date,'42501'),
+     ('asistente','aaaaaaaa-0000-0000-0000-000000000004',nov,ARRAY[a10],ARRAY[2],current_date,'42501'),
+     ('profesional ajeno','aaaaaaaa-0000-0000-0000-000000000009',nov,ARRAY[a10],ARRAY[2],current_date,'42501')
+   ) t(nombre,sub,novedad,animales,versiones,fecha,esperado)
+  LOOP
+    PERFORM set_config('request.jwt.claim.sub',caso.sub,true);
+    codigo := 'aceptado';
+    BEGIN
+      PERFORM public.bit38_confirmar_evento(caso.novedad,est,caso.animales,caso.versiones,caso.fecha,'Intento no válido');
+    EXCEPTION WHEN OTHERS THEN codigo := SQLSTATE; END;
+    IF codigo = 'aceptado' OR codigo <> caso.esperado THEN
+      RAISE EXCEPTION 'BIT-38-03 %: esperado %, obtenido %',caso.nombre,caso.esperado,codigo;
+    END IF;
+  END LOOP;
+  PERFORM set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000002',true);
+  IF (SELECT count(*) FROM public.paciente_estado WHERE animal_id IN (a10,a11) AND presencia='robado' AND version=2)<>2 THEN
+    RAISE EXCEPTION 'BIT-38-03: un intento rechazado cambió el estado';
+  END IF;
+  PERFORM public.bit38_confirmar_evento(nov,est,ARRAY[a10],ARRAY[2],current_date,'Hallado fallecido');
+  IF (SELECT vital||'/'||presencia||'/'||version||'/'||ultima_accion FROM public.paciente_estado WHERE animal_id=a10)
+       <>'fallecido/no_determinada/3/confirmar_fallecimiento' THEN
+    RAISE EXCEPTION 'BIT-38-03: estado final incorrecto';
+  END IF;
+  IF (SELECT string_agg(accion||':'||vital_anterior||'/'||presencia_anterior||'>'||vital_nuevo||'/'||presencia_nueva,' ' ORDER BY version)
+        FROM public.paciente_estado_historial WHERE animal_id=a10)
+     <>'verificar_presencia:desconocido/no_determinada>vivo/presente confirmar_robo:vivo/presente>vivo/robado confirmar_fallecimiento:vivo/robado>fallecido/no_determinada' THEN
+    RAISE EXCEPTION 'BIT-38-03: historial alterado o retorno ficticio';
+  END IF;
+  FOR caso IN SELECT * FROM (VALUES
+     ('repetición','confirmar_fallecimiento','fallecido','no_determinada','cccccccc-0000-0000-0000-000000000702'::uuid),
+     ('segunda Novedad sobre fallecido','confirmar_fallecimiento','fallecido','no_determinada','cccccccc-0000-0000-0000-000000000703'::uuid),
+     ('retorno de fallecido','confirmar_retorno','vivo','presente',NULL),
+     ('Robo sobre fallecido','confirmar_robo','desconocido','robado','cccccccc-0000-0000-0000-000000000701'::uuid)
+   ) t(nombre,accion,vital,presencia,novedad)
+  LOOP
+    codigo := 'aceptado';
+    BEGIN
+      PERFORM public.bit38_cambiar_estado(a10,est,caso.accion,caso.vital,caso.presencia,caso.novedad,current_date,'Transición contradictoria',3);
+    EXCEPTION WHEN invalid_parameter_value OR unique_violation THEN codigo := SQLSTATE; END;
+    IF codigo='aceptado' THEN RAISE EXCEPTION 'BIT-38-03 % aceptada',caso.nombre; END IF;
+  END LOOP;
+  -- Fallecimiento no puede dejar al Paciente robado ni presente.
+  FOR caso IN SELECT * FROM (VALUES ('robado'),('presente')) t(presencia) LOOP
+    codigo := 'aceptado';
+    BEGIN
+      PERFORM public.bit38_cambiar_estado(a11,est,'confirmar_fallecimiento','fallecido',caso.presencia,nov,current_date,'Presencia inventada',2);
+    EXCEPTION WHEN invalid_parameter_value THEN codigo := SQLSTATE; END;
+    IF codigo='aceptado' THEN RAISE EXCEPTION 'BIT-38-03 presencia % aceptada',caso.presencia; END IF;
+  END LOOP;
+END $$;
+-- El alta de perfiles que sigue la autoriza el actor administrador.
+SELECT set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000001',true);
+RESET ROLE;
+
 -- BIT-38-02: traslado real (BIT-70). El estado vigente y su procedencia mínima
 -- acompañan al Paciente; historial y Novedad de origen no se abren al destino.
 INSERT INTO auth.users(id) VALUES
