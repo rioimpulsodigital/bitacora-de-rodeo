@@ -16,6 +16,7 @@ import {
   tipoLabel,
 } from './services.js';
 import { montarSelectorPacientes } from './selector-pacientes.js';
+import { hoyLocal } from '../../services/fecha-argentina.js';
 import {
   pacientesDeNovedad, vinculadosFueraDelPool, validarSeleccion, normalizarCausas, causasDeNovedad,
   TIPOS_QUE_EXIGEN_PACIENTE, TIPO_CON_CAUSA, MAX_CAUSA,
@@ -101,7 +102,7 @@ export async function mountNovedadForm(contenedor, ctx, id, { tipoInicial = '' }
       )
       .join('');
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = hoyLocal(); // BIT-38-04: día calendario de Argentina, no UTC.
 
     contenedor.innerHTML = `
       <div class="rodeo-card">

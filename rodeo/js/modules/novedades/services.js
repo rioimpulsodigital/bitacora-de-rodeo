@@ -48,7 +48,7 @@ export async function listNovedades(establecimientoId, { multi = false } = {}) {
 
 const CAMPOS_DETALLE = 'id, fecha, hora, tipo, descripcion, precipitacion_mm, visita_id, animal_id, lote_id, establecimiento_id, created_by, animales(id, nombre, numero_identificacion, especie), lotes(id, nombre), visitas(id, fecha, tipo)';
 // `causa` (BIT-19-02) solo existe con la base migrada: se pide junto con la tabla puente.
-const EMBED_VINCULOS_DETALLE = ', causa, novedades_animales(orden, animal_id, causa, animales(id, nombre, numero_identificacion, especie, sexo, pelaje, foto_path))';
+const EMBED_VINCULOS_DETALLE = ', causa, novedades_animales(orden, animal_id, causa, animales(id, nombre, numero_identificacion, especie, sexo, pelaje, foto_path, establecimiento_actual_id, paciente_estado(vital, presencia, version)))';
 
 export async function getNovedad(id, { multi = false } = {}) {
   const { data, error } = await supabase
@@ -57,6 +57,19 @@ export async function getNovedad(id, { multi = false } = {}) {
     .eq('id', id)
     .is('deleted_at', null)
     .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function confirmarEstadoDesdeNovedad(novedad, pacientes, fechaEfectiva, motivo) {
+  const { data, error } = await supabase.rpc('bit38_confirmar_evento', {
+    p_novedad_id: novedad.id,
+    p_establecimiento_id: novedad.establecimiento_id,
+    p_animales: pacientes.map((a) => a.id),
+    p_versiones: pacientes.map((a) => a.paciente_estado?.version ?? 0),
+    p_fecha_efectiva: fechaEfectiva,
+    p_motivo: motivo,
+  });
   if (error) throw error;
   return data;
 }

@@ -2,6 +2,7 @@ import { listAnimales } from './services.js';
 import { LABEL_ESPECIE, tituloPaciente } from './labels.js';
 import { escapeHtml } from '../../dashboard.js';
 import { puedeEditarPaciente } from '../../services/permisos.js';
+import { estadoDe, etiquetaEstado, contarEstados } from './estado-model.js';
 
 export async function mountAnimalesList(contenedor, ctx) {
   contenedor.innerHTML = '<p class="rodeo-loading">Cargando pacientes…</p>';
@@ -15,6 +16,7 @@ export async function mountAnimalesList(contenedor, ctx) {
   }
 
   const puedeEditar = puedeEditarPaciente(ctx.perfil);
+  const conteos = contarEstados(animales);
 
   // Un Paciente puede no tener Nombre (Catastro Equino): se muestra el
   // nombre si existe, o la identificación, y la identificación como dato
@@ -28,7 +30,7 @@ export async function mountAnimalesList(contenedor, ctx) {
     const titulo = tieneNombre || tieneId ? escapeHtml(tituloPaciente(a)) : 'Sin nombre';
     return `
     <tr>
-      <td><a class="rodeo-celda-principal" href="#animales/ver/${a.id}">${titulo}</a>${secundario}</td>
+      <td><a class="rodeo-celda-principal" href="#animales/ver/${a.id}">${titulo}</a>${secundario}<div class="rodeo-celda-secundaria rodeo-celda-estado">${escapeHtml(etiquetaEstado(estadoDe(a)))}</div></td>
       <td>${escapeHtml(LABEL_ESPECIE[a.especie] ?? a.especie)}</td>
       <td>${escapeHtml(a.personas?.nombre ?? '—')}</td>
       <td class="rodeo-table-acciones">
@@ -46,6 +48,13 @@ export async function mountAnimalesList(contenedor, ctx) {
           <a class="rodeo-btn" href="#animales/nuevo">+ Nuevo Paciente</a>
           ${ctx.perfil?.rol === 'ASISTENTE_VETERINARIO' ? '' : '<a href="#animales/lotes" class="rodeo-link-btn">📦 Lotes</a>'}
         </div>
+      </div>
+      <div class="rodeo-estado-resumen" aria-label="Resumen operativo">
+        <span>Presentes: <strong>${conteos.presentes}</strong></span>
+        <span>Robados: <strong>${conteos.robados}</strong></span>
+        <span>Fallecidos: <strong>${conteos.fallecidos}</strong></span>
+        <span>Por confirmar: <strong>${conteos.porConfirmar}</strong></span>
+        <span>Registros: <strong>${conteos.registros}</strong></span>
       </div>
       ${animales.length === 0
         ? '<p>No hay pacientes registrados todavía.</p>'

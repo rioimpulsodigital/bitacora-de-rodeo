@@ -259,6 +259,16 @@
 .rodeo-ficha-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 20px; }
 .rodeo-ficha-campo { margin-bottom: 12px; font-size: 15px; overflow-wrap: anywhere; }
 .rodeo-ficha-vacio { color: var(--faint); }
+.rodeo-estado-resumen { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+.rodeo-estado-resumen span { border:1px solid var(--border); border-radius:8px; padding:8px 10px; }
+.rodeo-estado-form { display:grid; gap:12px; max-width:520px; margin:14px 0; }
+.rodeo-estado-form label { display:grid; gap:5px; }
+.rodeo-estado-form label[hidden] { display:none; }
+.rodeo-estado-form .form-field { width:100%; box-sizing:border-box; }
+.rodeo-estado-form fieldset { min-width:0; border:1px solid var(--border); border-radius:8px; }
+.rodeo-estado-form .rodeo-estado-opcion { display:flex; align-items:center; gap:8px; padding:8px 0; }
+.rodeo-historial-lista { list-style:none; padding:0; margin:8px 0 20px; }
+.rodeo-historial-lista li { padding:10px 0; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
 
 /* Informes (BIT-12) — reutiliza .rodeo-card/.form-field/.salida-btn/
    .rodeo-link-btn/.rodeo-hint ya existentes; esto solo agrega lo
