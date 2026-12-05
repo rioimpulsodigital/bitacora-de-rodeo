@@ -223,6 +223,32 @@ try {
   check('rectificación explícita resuelve la advertencia', t.includes('Rectificación') && !t.includes('ya no lo respalda'), t);
   await s.lista();
   check('03 conteos finales', await s.resumen() === '18/0/1/2/21', await s.resumen());
+
+  // ── BIT-38-04: rectificar un Fallecimiento confirmado por error
+  await s.ficha(p5);
+  const opcionRobado = "document.querySelector('option[value$=\\\"|robado\\\"]')";
+  check('Fallecido que estaba Robado: ofrece volver a Robado al rectificar', await s.ev(`!!${opcionRobado}`), await s.texto());
+  await s.ev("(()=>{const f=document.getElementById('rodeo-estado-form');f.accion.value='rectificar';f.accion.dispatchEvent(new Event('change'));f.rectificacion.value='vivo|robado';f.rectificacion.dispatchEvent(new Event('change'));return true})()");
+  check('la fecha mínima es la del Fallecimiento rectificado', await s.ev("document.querySelector('#rodeo-estado-form input[name=fecha]').min") === hoy);
+  await s.sinDesborde('rectificación a Robado');
+  await s.foto('09-rectificar-a-robado');
+  await cambiarEnFicha(s, 'rectificar', 'Fallecimiento confirmado por error', 'vivo|robado');
+  t = await s.texto();
+  check('vuelve a Robado con traza de rectificación y sin retorno ficticio',
+    /Estado operativo\s*Robado/.test(t) && t.includes('Último cambio confirmado: Rectificación') && t.includes('Cambios de estado (4)') && t.includes('Novedades (2)')
+    && psql(`select string_agg(accion,',' order by version) from public.paciente_estado_historial where animal_id='${p5}'`) === 'verificar_presencia,confirmar_robo,confirmar_fallecimiento,rectificar', t);
+  check('ya Robado no ofrece volver a Robado', await s.ev(`!${opcionRobado}`));
+  await s.lista();
+  check('rectificado: vuelve a contar robado, no presente', await s.resumen() === '18/1/0/2/21', await s.resumen());
+  const p4 = idDe('E2E38 04');
+  const d4 = await crearNovedad(s, 'fallecimiento', 'Fallecimiento E2E38 cuarto', ['E2E38 04']);
+  await confirmarEnNovedad(s, d4, [p4], 'Comprobado');
+  await s.ficha(p4);
+  check('Fallecido que estaba presente: no ofrece volver a Robado', await s.ev(`!!document.querySelector('option[value="rectificar"]') && !${opcionRobado}`));
+  const sinAntecedente = await s.rpc('bit38_cambiar_estado', { p_animal_id: p4, p_establecimiento_id: ALFA, p_accion: 'rectificar', p_nuevo_vital: 'vivo', p_nueva_presencia: 'robado', p_novedad_id: null, p_fecha_efectiva: hoy, p_motivo: 'Sin antecedente', p_version_esperada: 2 });
+  check('la base rechaza Robado sin antecedente', sinAntecedente.startsWith('22023'), sinAntecedente);
+  await s.lista();
+  check('04 conteos finales', await s.resumen() === '17/1/1/2/21', await s.resumen());
   await s.cerrar();
 } catch (e) {
   check('excepción no esperada', false, e.message);

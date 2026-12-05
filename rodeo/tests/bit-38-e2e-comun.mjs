@@ -53,6 +53,8 @@ export async function sesion(email) {
   });
   await new Promise((res, rej) => { ws.addEventListener('open', res, { once: true }); ws.addEventListener('error', rej, { once: true }); });
   await cd('Runtime.enable'); await cd('Page.enable'); await cd('Network.enable');
+  // BIT38_TZ=UTC alinea navegador y base cuando la hora local ya es el dia siguiente en UTC.
+  if (process.env.BIT38_TZ) await cd('Emulation.setTimezoneOverride', { timezoneId: process.env.BIT38_TZ });
   await cd('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   const ev = async (expression) => {
     const r = await cd('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });

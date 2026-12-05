@@ -1,7 +1,7 @@
 // Ficha de Paciente: estado confirmado e historial vinculado (BIT-38).
 
 import { getAnimal, getHistorialPaciente, cambiarEstadoPaciente, getFotoUrlFirmada, trasladarPaciente } from './services.js';
-import { estadoDe, etiquetaEstado, etiquetaAccion, sustentoInactivo } from './estado-model.js';
+import { estadoDe, etiquetaEstado, etiquetaAccion, sustentoInactivo, restauracionTrasFallecimiento } from './estado-model.js';
 import { LABEL_ESPECIE, LABEL_SEXO, tituloPaciente } from './labels.js';
 import { escapeHtml } from '../../dashboard.js';
 import { puedeEditarPaciente, puedeAccederModulo } from '../../services/permisos.js';
@@ -33,6 +33,7 @@ function listaHistorial(titulo, filas, href, texto) {
 
 function seccionEstado(animal, historial, novedades, puedeConfirmar) {
   const estado = estadoDe(animal);
+  const restaurar = restauracionTrasFallecimiento(estado, historial, animal.establecimiento_actual_id);
   const opciones = [
     ...(estado.version === 0 ? ['<option value="verificar_presencia">Verificar vivo y presente</option>'] : []),
     ...(estado.presencia === 'robado' ? ['<option value="confirmar_retorno">Confirmar retorno</option>'] : []),
@@ -49,6 +50,7 @@ function seccionEstado(animal, historial, novedades, puedeConfirmar) {
         <option value="vivo|presente">Vivo / presente</option>
         <option value="vivo|no_determinada">Vivo / presencia no determinada</option>
         <option value="desconocido|no_determinada">Por confirmar</option>
+        ${restaurar ? `<option value="${escapeHtml(restaurar.vital)}|robado" data-desde="${escapeHtml(restaurar.fechaMinima)}">Volver a Robado (anterior al Fallecimiento)</option>` : ''}
       </select></label>
       <label>Fecha efectiva<input class="form-field" name="fecha" type="date" max="${hoyLocal()}" value="${hoyLocal()}" required></label>
       <label>Motivo<input class="form-field" name="motivo" maxlength="500" minlength="3" required placeholder="Qué se verificó o corrigió"></label>
@@ -158,8 +160,15 @@ export async function mountAnimalDetail(contenedor, ctx, id) {
   if (estadoForm) {
     const selectorAccion = estadoForm.querySelector('select[name="accion"]');
     const campoRectificar = estadoForm.querySelector('[data-solo-rectificar]');
-    const alternar = () => { campoRectificar.hidden = selectorAccion.value !== 'rectificar'; };
+    const selectorRectificar = estadoForm.querySelector('select[name="rectificacion"]');
+    const campoFecha = estadoForm.querySelector('input[name="fecha"]');
+    const alternar = () => {
+      campoRectificar.hidden = selectorAccion.value !== 'rectificar';
+      // Volver a Robado no puede fecharse antes del Fallecimiento que se rectifica.
+      campoFecha.min = campoRectificar.hidden ? '' : selectorRectificar.selectedOptions[0]?.dataset.desde ?? '';
+    };
     selectorAccion.addEventListener('change', alternar);
+    selectorRectificar.addEventListener('change', alternar);
     alternar();
   }
   estadoForm?.addEventListener('submit', async (event) => {

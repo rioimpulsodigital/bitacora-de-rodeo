@@ -35,6 +35,15 @@ export function sustentoInactivo(estado, cambios, novedadesActivas) {
   return !novedad || novedad.tipo !== TIPO_SUSTENTO[cambio.accion];
 }
 
+// Rectificar el Fallecimiento vigente puede volver a Robado solo si ese cambio es visible,
+// ocurrió en el establecimiento actual y acredita que antes estaba Robado.
+export function restauracionTrasFallecimiento(estado, cambios, establecimientoId) {
+  const cambio = cambios.find((c) => c.version === estado.version);
+  if (cambio?.accion !== 'confirmar_fallecimiento' || cambio.presencia_anterior !== 'robado'
+    || cambio.establecimiento_id !== establecimientoId) return null;
+  return { vital: cambio.vital_anterior, presencia: 'robado', fechaMinima: cambio.fecha_efectiva };
+}
+
 // Pacientes que una Novedad de Robo o Fallecimiento puede confirmar según su estado.
 export function elegibleParaEvento(tipo, estado) {
   if (estado.vital === 'fallecido') return false;

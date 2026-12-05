@@ -93,10 +93,17 @@ BEGIN
   IF v_rol NOT IN ('ADMINISTRADOR','PROFESIONAL') OR v_rol IS NULL THEN
     RAISE EXCEPTION 'Rol sin permiso para confirmar estado' USING ERRCODE='42501';
   END IF;
+  -- BIT-38-04: acceso antes de tocar filas; solo se bloquea un Paciente del establecimiento autorizado.
+  IF public.tiene_acceso_establecimiento(p_establecimiento_id) IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Paciente o establecimiento no disponible' USING ERRCODE='42501';
+  END IF;
   SELECT establecimiento_actual_id INTO v_est
-    FROM public.animales WHERE id=p_animal_id FOR UPDATE;
-  IF NOT FOUND OR v_est IS DISTINCT FROM p_establecimiento_id
-     OR public.tiene_acceso_establecimiento(v_est) IS DISTINCT FROM true THEN
+    FROM public.animales WHERE id=p_animal_id AND establecimiento_actual_id=p_establecimiento_id
+    FOR UPDATE;
+  -- Revalidación bajo bloqueo: rol, acceso y pertenencia pueden haber cambiado durante la espera.
+  IF NOT FOUND OR public.tiene_acceso_establecimiento(v_est) IS DISTINCT FROM true
+     OR NOT EXISTS (SELECT 1 FROM public.perfiles WHERE id=v_actor AND activo=true
+       AND rol IN ('ADMINISTRADOR','PROFESIONAL')) THEN
     RAISE EXCEPTION 'Paciente o establecimiento no disponible' USING ERRCODE='42501';
   END IF;
   IF p_fecha_efectiva IS NULL OR p_fecha_efectiva > current_date
@@ -162,8 +169,16 @@ BEGIN
       RAISE EXCEPTION 'Retorno requiere Robo confirmado' USING ERRCODE='22023';
     END IF;
   ELSIF p_accion='rectificar' THEN
-    IF (p_nuevo_vital='fallecido' AND v_vital<>'fallecido')
-       OR (p_nueva_presencia='robado' AND v_presencia<>'robado') THEN
+    -- BIT-38-04: única vuelta a Robado sin Novedad nueva: deshacer el Fallecimiento vigente
+    -- cuando ese mismo cambio, hecho en este establecimiento, acredita que antes estaba Robado.
+    IF p_nueva_presencia='robado' AND v_presencia<>'robado' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.paciente_estado_historial h
+        WHERE h.animal_id=p_animal_id AND h.version=v_version AND h.accion='confirmar_fallecimiento'
+          AND h.establecimiento_id=v_est AND h.presencia_anterior='robado'
+          AND h.vital_anterior=p_nuevo_vital AND p_fecha_efectiva>=h.fecha_efectiva) THEN
+        RAISE EXCEPTION 'Robo nuevo requiere Novedad confirmada' USING ERRCODE='22023';
+      END IF;
+    ELSIF p_nuevo_vital='fallecido' AND v_vital<>'fallecido' THEN
       RAISE EXCEPTION 'Robo o Fallecimiento nuevo requiere Novedad confirmada' USING ERRCODE='22023';
     END IF;
   ELSE
@@ -198,7 +213,15 @@ DECLARE
   v_tipo text;
   v_i integer;
   v_vital text;
+  v_bloqueados integer;
 BEGIN
+  -- BIT-38-04: sesión, rol y acceso antes de leer la Novedad o bloquear Pacientes.
+  IF auth.uid() IS NULL
+     OR NOT EXISTS (SELECT 1 FROM public.perfiles WHERE id=auth.uid() AND activo=true
+       AND rol IN ('ADMINISTRADOR','PROFESIONAL'))
+     OR public.tiene_acceso_establecimiento(p_establecimiento_id) IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Paciente o establecimiento no disponible' USING ERRCODE='42501';
+  END IF;
   IF coalesce(array_length(p_animales,1),0)=0
      OR array_length(p_animales,1)>100
      OR array_length(p_animales,1) IS DISTINCT FROM array_length(p_versiones,1)
@@ -206,14 +229,23 @@ BEGIN
      OR (SELECT count(DISTINCT x) FROM unnest(p_animales) x)<>array_length(p_animales,1) THEN
     RAISE EXCEPTION 'Selección de Pacientes inválida' USING ERRCODE='22023';
   END IF;
+  IF (SELECT count(*) FROM public.animales WHERE id=ANY(p_animales)
+        AND establecimiento_actual_id=p_establecimiento_id)<>array_length(p_animales,1) THEN
+    RAISE EXCEPTION 'Paciente o establecimiento no disponible' USING ERRCODE='42501';
+  END IF;
   SELECT tipo INTO v_tipo FROM public.novedades_establecimiento
     WHERE id=p_novedad_id AND establecimiento_id=p_establecimiento_id
       AND deleted_at IS NULL;
   IF v_tipo NOT IN ('robo','fallecimiento') OR v_tipo IS NULL THEN
     RAISE EXCEPTION 'Novedad no disponible para confirmar' USING ERRCODE='22023';
   END IF;
-  -- Orden fijo de bloqueos para dos confirmaciones concurrentes.
-  PERFORM 1 FROM public.animales WHERE id=ANY(p_animales) ORDER BY id FOR UPDATE;
+  -- Orden fijo de bloqueos para dos confirmaciones concurrentes; solo filas del establecimiento.
+  SELECT count(*) INTO v_bloqueados FROM (SELECT id FROM public.animales
+    WHERE id=ANY(p_animales) AND establecimiento_actual_id=p_establecimiento_id
+    ORDER BY id FOR UPDATE) b;
+  IF v_bloqueados<>array_length(p_animales,1) THEN
+    RAISE EXCEPTION 'Paciente o establecimiento no disponible' USING ERRCODE='42501';
+  END IF;
   FOR v_i IN 1..array_length(p_animales,1) LOOP
     IF v_tipo='robo' THEN
       SELECT coalesce(e.vital,'desconocido') INTO v_vital

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { contarEstados, etiquetaEstado, etiquetaAccion, sustentoInactivo, elegibleParaEvento } from '../js/modules/animales/estado-model.js';
+import { contarEstados, etiquetaEstado, etiquetaAccion, sustentoInactivo, elegibleParaEvento, restauracionTrasFallecimiento } from '../js/modules/animales/estado-model.js';
 
 test('los conteos derivan de los pacientes sin perder registros', () => {
   const pacientes = Array.from({ length: 20 }, (_, i) => ({
@@ -55,4 +55,16 @@ test('un Robado es elegible para Fallecimiento y no para un nuevo Robo', () => {
   assert.equal(elegibleParaEvento('fallecimiento', fallecido), false);
   assert.equal(elegibleParaEvento('robo', fallecido), false);
   assert.equal(elegibleParaEvento('robo', { vital: 'desconocido', presencia: 'no_determinada' }), true);
+});
+
+test('volver a Robado solo al rectificar un Fallecimiento vigente que lo acredita', () => {
+  const base = { version: 3, accion: 'confirmar_fallecimiento', establecimiento_id: 'e1', vital_anterior: 'vivo', presencia_anterior: 'robado', fecha_efectiva: '2026-01-02' };
+  const ver = (cambio, version = 3, est = 'e1') => restauracionTrasFallecimiento({ version }, [cambio], est);
+  assert.deepEqual(ver(base), { vital: 'vivo', presencia: 'robado', fechaMinima: '2026-01-02' });
+  assert.equal(ver({ ...base, vital_anterior: 'desconocido' }).vital, 'desconocido');
+  assert.equal(ver({ ...base, presencia_anterior: 'presente' }), null);
+  assert.equal(ver({ ...base, accion: 'rectificar' }), null);
+  assert.equal(ver(base, 4), null);
+  assert.equal(ver(base, 3, 'e2'), null);
+  assert.equal(restauracionTrasFallecimiento({ version: 3 }, [], 'e1'), null);
 });

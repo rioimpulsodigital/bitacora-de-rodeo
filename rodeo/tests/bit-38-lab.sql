@@ -328,6 +328,108 @@ BEGIN
     IF codigo='aceptado' THEN RAISE EXCEPTION 'BIT-38-03 presencia % aceptada',caso.presencia; END IF;
   END LOOP;
 END $$;
+-- BIT-38-04: rectificar el Fallecimiento erróneo de un Robado (a10, versión 3).
+DO $$
+DECLARE
+  est constant uuid := 'bbbbbbbb-0000-0000-0000-000000000001';
+  a10 constant uuid := '00000000-0000-0000-0000-000000000010';
+  a12 constant uuid := '00000000-0000-0000-0000-000000000012';
+  prof constant text := 'aaaaaaaa-0000-0000-0000-000000000002';
+  caso record;
+  codigo text;
+BEGIN
+  FOR caso IN SELECT * FROM (VALUES
+     ('operador','aaaaaaaa-0000-0000-0000-000000000003','vivo',current_date,'Motivo válido',3,NULL::uuid,'42501'),
+     ('asistente','aaaaaaaa-0000-0000-0000-000000000004','vivo',current_date,'Motivo válido',3,NULL,'42501'),
+     ('cuenta inactiva','aaaaaaaa-0000-0000-0000-000000000005','vivo',current_date,'Motivo válido',3,NULL,'42501'),
+     ('profesional sin acceso','aaaaaaaa-0000-0000-0000-000000000009','vivo',current_date,'Motivo válido',3,NULL,'42501'),
+     ('versión obsoleta',prof,'vivo',current_date,'Motivo válido',2,NULL,'40001'),
+     ('vital distinto del anterior',prof,'desconocido',current_date,'Motivo válido',3,NULL,'22023'),
+     ('fecha anterior al Fallecimiento',prof,'vivo',current_date-1,'Motivo válido',3,NULL,'22023'),
+     ('sin motivo',prof,'vivo',current_date,' ',3,NULL,'22023'),
+     ('con Novedad',prof,'vivo',current_date,'Motivo válido',3,'cccccccc-0000-0000-0000-000000000701'::uuid,'22023')
+   ) t(nombre,sub,vital,fecha,motivo,version,novedad,esperado)
+  LOOP
+    PERFORM set_config('request.jwt.claim.sub',caso.sub,true);
+    codigo := 'aceptado';
+    BEGIN
+      PERFORM public.bit38_cambiar_estado(a10,est,'rectificar',caso.vital,'robado',caso.novedad,caso.fecha,caso.motivo,caso.version);
+    EXCEPTION WHEN OTHERS THEN codigo := SQLSTATE; END;
+    IF codigo<>caso.esperado THEN RAISE EXCEPTION 'BIT-38-04 %: esperado %, obtenido %',caso.nombre,caso.esperado,codigo; END IF;
+  END LOOP;
+  PERFORM set_config('request.jwt.claim.sub',prof,true);
+  PERFORM public.bit38_cambiar_estado(a10,est,'rectificar','vivo','robado',NULL,current_date,'Fallecimiento confirmado por error',3);
+  IF (SELECT vital||'/'||presencia||'/'||version||'/'||ultima_accion FROM public.paciente_estado WHERE animal_id=a10)
+       <>'vivo/robado/4/rectificar' THEN
+    RAISE EXCEPTION 'BIT-38-04: estado restaurado incorrecto';
+  END IF;
+  IF (SELECT string_agg(accion||':'||(novedad_referencia_id IS NULL),' ' ORDER BY version)
+        FROM public.paciente_estado_historial WHERE animal_id=a10)
+     <>'verificar_presencia:true confirmar_robo:false confirmar_fallecimiento:false rectificar:true' THEN
+    RAISE EXCEPTION 'BIT-38-04: historial alterado, duplicado o retorno ficticio';
+  END IF;
+  codigo := 'aceptado';
+  BEGIN
+    PERFORM public.bit38_confirmar_evento('cccccccc-0000-0000-0000-000000000702',est,ARRAY[a10],ARRAY[4],current_date,'Reutilizar el evento');
+  EXCEPTION WHEN unique_violation THEN codigo := SQLSTATE; END;
+  IF codigo<>'23505' THEN RAISE EXCEPTION 'BIT-38-04: se reutilizó la confirmación del evento'; END IF;
+  -- Rectificado a Por confirmar, el último cambio ya no es el Fallecimiento: no se vuelve a Robado.
+  PERFORM public.bit38_cambiar_estado(a10,est,'rectificar','desconocido','no_determinada',NULL,current_date,'Sin certeza',4);
+  codigo := 'aceptado';
+  BEGIN
+    PERFORM public.bit38_cambiar_estado(a10,est,'rectificar','vivo','robado',NULL,current_date,'Robado sin Novedad',5);
+  EXCEPTION WHEN invalid_parameter_value THEN codigo := SQLSTATE; END;
+  IF codigo<>'22023' THEN RAISE EXCEPTION 'BIT-38-04: Robado marcado sin Novedad ni Fallecimiento vigente'; END IF;
+END $$;
+RESET ROLE;
+-- Fallecimiento sobre un Paciente que no estaba Robado: no admite pasar a Robado.
+INSERT INTO public.novedades_establecimiento(id,establecimiento_id,fecha,tipo,descripcion)
+VALUES ('cccccccc-0000-0000-0000-000000000704','bbbbbbbb-0000-0000-0000-000000000001',current_date,'fallecimiento','Fallecimiento de presente');
+INSERT INTO public.novedades_animales(novedad_id,animal_id,establecimiento_id,orden)
+VALUES ('cccccccc-0000-0000-0000-000000000704','00000000-0000-0000-0000-000000000012','bbbbbbbb-0000-0000-0000-000000000001',1);
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  est constant uuid := 'bbbbbbbb-0000-0000-0000-000000000001';
+  a12 constant uuid := '00000000-0000-0000-0000-000000000012';
+  ajeno constant uuid := '00000000-0000-0000-0000-000000000021';
+  est_ajeno constant uuid := 'bbbbbbbb-0000-0000-0000-000000000002';
+  nov constant uuid := 'cccccccc-0000-0000-0000-000000000704';
+  vital text;
+  codigo text;
+  mensaje text;
+  referencia text;
+  caso record;
+BEGIN
+  PERFORM public.bit38_confirmar_evento(nov,est,ARRAY[a12],ARRAY[1],current_date,'Comprobado');
+  FOREACH vital IN ARRAY ARRAY['vivo','desconocido'] LOOP
+    codigo := 'aceptado';
+    BEGIN
+      PERFORM public.bit38_cambiar_estado(a12,est,'rectificar',vital,'robado',NULL,current_date,'No estaba robado',2);
+    EXCEPTION WHEN invalid_parameter_value THEN codigo := SQLSTATE; END;
+    IF codigo<>'22023' THEN RAISE EXCEPTION 'BIT-38-04: Robado aceptado sin antecedente'; END IF;
+  END LOOP;
+  -- Guarda temprana: la respuesta no distingue Novedades existentes de inexistentes.
+  FOR caso IN SELECT * FROM (VALUES
+     ('sin acceso, evento real','aaaaaaaa-0000-0000-0000-000000000009',nov,est,a12),
+     ('sin acceso, evento inexistente','aaaaaaaa-0000-0000-0000-000000000009',gen_random_uuid(),est,a12),
+     ('operador, evento inexistente','aaaaaaaa-0000-0000-0000-000000000003',gen_random_uuid(),est,a12),
+     ('establecimiento ajeno','aaaaaaaa-0000-0000-0000-000000000002',nov,est_ajeno,ajeno),
+     ('Paciente ajeno en selección propia','aaaaaaaa-0000-0000-0000-000000000002',nov,est,ajeno),
+     ('Paciente ajeno y evento inexistente','aaaaaaaa-0000-0000-0000-000000000002',gen_random_uuid(),est,ajeno)
+   ) t(nombre,sub,novedad,establecimiento,animal)
+  LOOP
+    PERFORM set_config('request.jwt.claim.sub',caso.sub,true);
+    codigo := 'aceptado'; mensaje := '';
+    BEGIN
+      PERFORM public.bit38_confirmar_evento(caso.novedad,caso.establecimiento,ARRAY[caso.animal],ARRAY[0],current_date,'Intento ajeno');
+    EXCEPTION WHEN OTHERS THEN codigo := SQLSTATE; mensaje := SQLERRM; END;
+    referencia := coalesce(referencia,codigo||mensaje);
+    IF codigo<>'42501' OR codigo||mensaje<>referencia THEN
+      RAISE EXCEPTION 'BIT-38-04 %: respuesta distinguible (% %)',caso.nombre,codigo,mensaje;
+    END IF;
+  END LOOP;
+END $$;
 -- El alta de perfiles que sigue la autoriza el actor administrador.
 SELECT set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000001',true);
 RESET ROLE;
@@ -394,6 +496,37 @@ SELECT public.bit38_cambiar_estado('00000000-0000-0000-0000-000000000002',
 DO $$ BEGIN
   IF (SELECT count(*) FROM public.paciente_estado_historial WHERE animal_id='00000000-0000-0000-0000-000000000002')<>1 THEN
     RAISE EXCEPTION 'El destino debe ver solo su propio cambio';
+  END IF;
+END $$;
+-- BIT-38-04: tras un traslado el cambio a rectificar quedó en otro establecimiento.
+SELECT set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000001',true);
+SELECT public.bit38_confirmar_evento('cccccccc-0000-0000-0000-000000000702','bbbbbbbb-0000-0000-0000-000000000001',
+ ARRAY['00000000-0000-0000-0000-000000000011']::uuid[],ARRAY[2],current_date,'Hallado fallecido');
+SELECT public.bit70_trasladar_paciente('00000000-0000-0000-0000-000000000011',
+ 'bbbbbbbb-0000-0000-0000-000000000001','bbbbbbbb-0000-0000-0000-000000000002',NULL,NULL);
+DO $$
+DECLARE
+  destino constant uuid := 'bbbbbbbb-0000-0000-0000-000000000002';
+  a11 constant uuid := '00000000-0000-0000-0000-000000000011';
+  caso record;
+  codigo text;
+BEGIN
+  FOR caso IN SELECT * FROM (VALUES
+     ('solo destino','aaaaaaaa-0000-0000-0000-000000000006'),
+     ('origen y destino','aaaaaaaa-0000-0000-0000-000000000007'),
+     ('administrador','aaaaaaaa-0000-0000-0000-000000000001')) t(nombre,sub)
+  LOOP
+    PERFORM set_config('request.jwt.claim.sub',caso.sub,true);
+    codigo := 'aceptado';
+    BEGIN
+      PERFORM public.bit38_cambiar_estado(a11,destino,'rectificar','vivo','robado',NULL,current_date,'Volver a robado',3);
+    EXCEPTION WHEN invalid_parameter_value THEN codigo := SQLSTATE; END;
+    IF codigo<>'22023' THEN RAISE EXCEPTION 'BIT-38-04 traslado %: aceptado',caso.nombre; END IF;
+  END LOOP;
+  PERFORM set_config('request.jwt.claim.sub','aaaaaaaa-0000-0000-0000-000000000006',true);
+  PERFORM public.bit38_cambiar_estado(a11,destino,'rectificar','desconocido','no_determinada',NULL,current_date,'Queda por confirmar',3);
+  IF (SELECT count(*) FROM public.paciente_estado_historial WHERE animal_id=a11)<>1 THEN
+    RAISE EXCEPTION 'BIT-38-04: el destino ve historial ajeno';
   END IF;
 END $$;
 RESET ROLE;

@@ -127,7 +127,7 @@ export async function getAnimal(id) {
 export async function getHistorialPaciente(animalId) {
   const [estados, novedades, atenciones, observaciones] = await Promise.all([
     supabase.from('paciente_estado_historial')
-      .select('id, version, accion, vital_anterior, presencia_anterior, vital_nuevo, presencia_nueva, fecha_efectiva, registrado_at, actor_id, motivo, novedad_id, novedad_referencia_id, perfiles(nombre)')
+      .select('id, version, accion, establecimiento_id, vital_anterior, presencia_anterior, vital_nuevo, presencia_nueva, fecha_efectiva, registrado_at, actor_id, motivo, novedad_id, novedad_referencia_id, perfiles(nombre)')
       .eq('animal_id', animalId).order('version', { ascending: false }),
     supabase.from('novedades_animales')
       .select('novedad_id, novedades_establecimiento(id, fecha, tipo, descripcion, deleted_at)')
