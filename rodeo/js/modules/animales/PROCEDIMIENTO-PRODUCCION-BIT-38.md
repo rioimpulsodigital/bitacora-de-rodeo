@@ -1,11 +1,14 @@
 # BIT-38 — Procedimiento de liberación a Producción
 
 **Estado: NO ejecutado. Liberación condicionada y contingencias C1–C3 autorizadas por la titular (BIT-38 — 04).**
-Antes de operar en remoto falta el GO técnico de dirección sobre el delta final.
+Dirección registró **GO técnico condicionado** (BIT-38 — 04): vale solo si el rol CLAUDY verifica que, respecto de `23ae405`,
+el único cambio es la corrección de la fecha propuesta al crear una Novedad (con su prueba y documentación), que la prueba
+focal pasa y que el SQL conserva sus huellas. `23ae405` no se libera sin esa corrección. Ante otro delta, un fallo o
+necesidad de cambiar SQL: DETENERSE y elevar a dirección.
 Responsables previstos: catálogo y SQL productivo, rol CLAUDY. Código y publicación, rol ANTHY.
 
 ## 0. Antes de empezar
-1. GO técnico sobre el delta final, accesos comprobados por cada responsable y sin otra operación material en curso.
+1. Condiciones del GO técnico verificadas, accesos comprobados por cada responsable y sin otra operación material en curso.
    `main` debe seguir en `91086ce`.
 2. Versión fija: commit y huellas del manifiesto de la entrega. Si algo difiere: DETENERSE.
 3. Exclusión de Preview (solo lectura, sin cambiar configuración). Una rama nueva NO está excluida del Preview de Cloudflare:
@@ -35,6 +38,7 @@ Publicar solo después del paso 4. Publicarlo antes de la migración rompe el li
 - Listado de Pacientes y una ficha abren. Es esperado que todos figuren **Por confirmar** y Presentes en 0: no significa
   catastro vacío. Informar a la titular el total de fichas y de no confirmados. Sin reclasificación masiva.
 - El detalle de una Novedad existente de Robo abre; no confirmar.
+- «Nueva Novedad» propone el día de Argentina; salir sin guardar.
 - El informe de Robo abre.
 - Si hay una sesión disponible de operador de campo o asistente: no ve formulario de confirmación.
 - No confirmar estados, retornos ni fallecimientos solo para probar.
@@ -54,6 +58,8 @@ Contingencias autorizadas solo con dictamen técnico y evidencia. Ante una discr
 - La Papelera se probó simulando `deleted_at`: `soft_delete_novedad` solo existe en Producción.
 - Volver a «Robado» solo es posible al rectificar el Fallecimiento vigente, en el establecimiento donde se confirmó. El estado
   restituido se sustenta en la rectificación: un cambio posterior de la Novedad de Robo original no genera aviso.
-- Preexistente: el formulario de Novedades propone la fecha en UTC. Entre las 21 y las 24 h (Argentina) una Novedad nueva
-  queda fechada al día siguiente y la confirmación de estado no se puede enviar hasta la medianoche local, salvo que se
-  corrija antes la fecha de la Novedad.
+- El alta de Novedad propone el día de Argentina (`services/fecha-argentina.js`). La confirmación de estado conserva su
+  validación con el día del equipo como máximo: en un equipo con huso al oeste de Argentina, una Novedad creada después de
+  las 00:00 de Argentina no se puede confirmar hasta que cambie el día en ese equipo. El servidor rechaza fechas futuras
+  según su propia fecha (UTC). Otros usos de fecha en UTC no se revisaron.
+- Prueba focal: `BIT38_PRUEBA=rodeo/tests/bit-38-e2e-fecha.mjs sh rodeo/tests/bit-38-e2e-lab.sh`.

@@ -20,7 +20,7 @@ export const psql = (sql) => execFileSync('docker', ['exec', 'rio74-db', 'psql',
 export const idDe = (nombre) => psql(`select id from public.animales where nombre='${nombre}'`);
 export const hoy = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
 
-export async function sesion(email) {
+export async function sesion(email, { tz = process.env.BIT38_TZ } = {}) {
   const profile = await mkdtemp(join(os.tmpdir(), 'bit38-browser-'));
   const browser = spawn(edge, ['--headless=new', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage',
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--no-proxy-server',
@@ -54,7 +54,7 @@ export async function sesion(email) {
   await new Promise((res, rej) => { ws.addEventListener('open', res, { once: true }); ws.addEventListener('error', rej, { once: true }); });
   await cd('Runtime.enable'); await cd('Page.enable'); await cd('Network.enable');
   // BIT38_TZ=UTC alinea navegador y base cuando la hora local ya es el dia siguiente en UTC.
-  if (process.env.BIT38_TZ) await cd('Emulation.setTimezoneOverride', { timezoneId: process.env.BIT38_TZ });
+  if (tz) await cd('Emulation.setTimezoneOverride', { timezoneId: tz });
   await cd('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   const ev = async (expression) => {
     const r = await cd('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });

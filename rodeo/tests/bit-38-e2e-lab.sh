@@ -77,7 +77,8 @@ UPDATE public.establecimientos SET catastro_equino_habilitado=true WHERE id='111
 NOTIFY pgrst, 'reload schema';
 SQL
 powershell -NoProfile -ExecutionPolicy Bypass -File "$LAB/scripts/sync-frontend.ps1" || exit 1
-PRUEBA=rodeo/tests/bit-38-e2e-lab.mjs
+# BIT38_PRUEBA elige una prueba focal sobre la misma preparacion.
+PRUEBA=${BIT38_PRUEBA:-rodeo/tests/bit-38-e2e-lab.mjs}
 if [ -n "${BIT38_FRONT_BASE:-}" ]; then
   echo "### frontend anterior $BIT38_FRONT_BASE"
   mkdir "$TMP/base" && git archive "$BIT38_FRONT_BASE" rodeo js css img index.html login.html | tar -x -C "$TMP/base" || exit 1
