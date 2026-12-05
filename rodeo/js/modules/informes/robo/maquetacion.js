@@ -109,14 +109,13 @@ export function maquetar(modelo, medir) {
   dibujarFilas(resumen, y + 3);
   y += altoResumen + 2;
 
-  seccion('01', 'Objeto');
-  parrafo(modelo.objeto);
-  seccion('02', 'Descripción del hecho');
-  parrafo(modelo.descripcion);
-  if (modelo.observaciones) {
-    parrafo('Observaciones complementarias', { tam: 10, negrita: true, despues: 0.5 });
-    parrafo(modelo.observaciones);
-  }
+  // Las secciones (títulos y textos) las declara cada modelo en `estructura`.
+  const { estructura } = modelo;
+  const escribirSeccion = (s) => {
+    seccion(s.numero, s.titulo, s.minimo);
+    s.parrafos.forEach(([contenido, opciones]) => parrafo(contenido, opciones));
+  };
+  estructura.antes.forEach(escribirSeccion);
 
   // ── 03 Identificación: una tarjeta por fila; nunca se corta entre páginas ─
   const xTexto = PAGINA.margen + FOTO.ancho + 9;
@@ -128,7 +127,7 @@ export function maquetar(modelo, medir) {
     return { e, titulo, cuerpo, altoTitulo, alto: altoTitulo + Math.max(FOTO.alto, altoFilas(cuerpo)) + 6 };
   };
   const preparadas = modelo.equinos.map(prepararTarjeta);
-  seccion('03', 'Identificación de los animales', preparadas[0] ? Math.min(preparadas[0].alto, TOPE_CUERPO - INICIO_SIGUIENTES - ALTO_TITULO) : 12);
+  seccion(estructura.identificacion.numero, estructura.identificacion.titulo, preparadas[0] ? Math.min(preparadas[0].alto, TOPE_CUERPO - INICIO_SIGUIENTES - ALTO_TITULO) : 12);
 
   for (const p of preparadas) {
     // Una ficha excepcionalmente alta (nombre desmesurado) fluye como texto: no se recorta.
@@ -164,22 +163,18 @@ export function maquetar(modelo, medir) {
     texto(x + (FOTO.ancho - medir(aviso, 9, false)) / 2, yy + FOTO.alto / 2 + 1, aviso, { tam: 9, color: GRIS });
   }
 
-  seccion('04', 'Documentación acompañada');
-  modelo.documentacion.forEach((linea) => parrafo(linea));
-  seccion('05', 'Solicitud a la autoridad policial', 18);
-  parrafo(modelo.solicitud);
+  estructura.despues.forEach(escribirSeccion);
 
   // Bloques de responsables: se mantienen enteros con su título.
-  const bloque = (numero, titulo, pares, extra = 0, nota = '') => {
+  const bloque = ({ numero, titulo, pares, extra = 0, nota = '' }) => {
     const lista = filas(pares, { x: PAGINA.margen, ancho: ANCHO, anchoEtiqueta: 46 });
     const alto = altoFilas(lista) + extra + (nota ? altoLinea(8.5) + 1 : 0);
     seccion(numero, titulo, alto + 1);
     if (nota) parrafo(nota, { tam: 8.5, color: GRIS, despues: 1 });
     y = dibujarFilas(lista, y);
   };
-  bloque('', 'Responsable de realizar la denuncia', modelo.denunciante, 0,
-    'Persona indicada para presentar la denuncia. Este informe no acredita que haya sido presentada.');
-  bloque('06', 'Responsable del informe', modelo.firmante, 34);
+  // El último bloque reserva además el lugar de la firma manuscrita.
+  estructura.responsables.forEach((b, i) => bloque(i === estructura.responsables.length - 1 ? { ...b, extra: 34 } : b));
   y += 16;
   for (const [i, rotulo] of ['Firma', 'Aclaración', 'Fecha'].entries()) {
     const x = PAGINA.margen + i * (ANCHO / 3);

@@ -19,6 +19,7 @@ import { escapeHtml } from '../../dashboard.js';
 import { mountInformeDiario } from './diario.js';
 import { mountInformeMensual } from './mensual.js';
 import { mountInformeRobo, mountSeleccionRobo } from './robo/vista.js';
+import { mountInformeFallecimiento, mountSeleccionFallecimiento } from './fallecimiento/vista.js';
 import { puedeGenerarInformeFormal } from '../../services/permisos.js';
 
 function mountInformesLanding(contenedor, ctx) {
@@ -32,9 +33,9 @@ function mountInformesLanding(contenedor, ctx) {
       </div>
     </div>
     ${puedeGenerarInformeFormal(ctx.perfil) ? `<div class="rodeo-card">
-      <h3>Informes por evento</h3>
-      <p class="rodeo-hint">Documento formal a partir de un Robo ya registrado.</p>
-      <div class="rodeo-form-acciones"><a class="rodeo-btn" href="#informes/robo">Informe de sustracción de equinos</a></div>
+      <h2>Informes por evento</h2>
+      <p class="rodeo-hint">Documento formal a partir de un Robo o un Fallecimiento ya registrados.</p>
+      <div class="rodeo-form-acciones" style="flex-wrap:wrap;gap:10px"><a class="rodeo-btn" href="#informes/robo">Informe de sustracción de equinos</a><a class="rodeo-btn" href="#informes/fallecimiento">Informe de fallecimiento</a></div>
     </div>` : ''}`;
 }
 
@@ -44,6 +45,8 @@ export function registrarRutasInformes(contenedor, ctx) {
     else if (partes[0] === 'mensual') mountInformeMensual(contenedor, ctx);
     else if (partes[0] === 'robo' && partes[1]) mountInformeRobo(contenedor, ctx, partes[1]);
     else if (partes[0] === 'robo') mountSeleccionRobo(contenedor, ctx);
+    else if (partes[0] === 'fallecimiento' && partes[1]) mountInformeFallecimiento(contenedor, ctx, partes[1]);
+    else if (partes[0] === 'fallecimiento') mountSeleccionFallecimiento(contenedor, ctx);
     else mountInformesLanding(contenedor, ctx);
   }, { global: true });
 }

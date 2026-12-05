@@ -8,11 +8,13 @@ export { getFotosFirmadas } from '../../novedades/services.js';
 
 const CAMPOS_ROBO = 'id, fecha, hora, tipo, descripcion, establecimiento_id, updated_at, novedades_animales(orden, animal_id, animales(id, nombre, numero_identificacion, especie, sexo, pelaje, edad_aproximada_anios, foto_path))';
 
-export async function listarRobos() {
+export const listarRobos = () => listarEventos('robo');
+
+export async function listarEventos(tipo) {
   const { data, error } = await supabase
     .from('novedades_establecimiento')
     .select('id, fecha, hora, descripcion, establecimiento_id, novedades_animales(animal_id)')
-    .eq('tipo', 'robo')
+    .eq('tipo', tipo)
     .is('deleted_at', null)
     .order('fecha', { ascending: false })
     .order('created_at', { ascending: false });

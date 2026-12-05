@@ -1,0 +1,56 @@
+✔ elegibilidad: solo Fallecimiento con todos sus vínculos accesibles, de cualquier especie (3.2487ms)
+✔ destinatario y firmante obligatorios; vacío, espacios e invisibles se rechazan (3.019ms)
+✔ causas: sin registro se declara; con un Paciente vale la del hecho; con varios no se atribuye a cada uno (14.4869ms)
+✔ documento: destinatario visible, todos los Pacientes, ausencias explícitas y sin texto policial ni datos de Tutor (3.9572ms)
+✔ complementos: lugar, antecedentes, observaciones, descripción y matrícula aparecen solo en el documento (2.7242ms)
+✔ fechas: hecho y emisión separadas; la emisión usa el día civil de Argentina (77.9657ms)
+✔ vista previa y emitido comparten maquetación; cambia solo la identificación; archivo sin datos personales (4.7067ms)
+✔ paginación A4 con 1 Pacientes y causas individuales (2.4731ms)
+✔ paginación A4 con 2 Pacientes y causas individuales (3.0338ms)
+✔ paginación A4 con 6 Pacientes y causas individuales (4.8596ms)
+✔ paginación A4 con 12 Pacientes y causas individuales (7.1596ms)
+✔ paginación A4 con 100 Pacientes y causas individuales (38.2035ms)
+✔ textos largos: fluyen entre páginas sin perder contenido y el bloque del responsable queda entero (113.0007ms)
+✔ cambios de origen: detecta edición del hecho, de la causa general, de una causa individual y de la foto (0.4458ms)
+✔ PDF real A4 con 1 Pacientes: mismas páginas que la vista previa, destinatario y tildes legibles (47.4568ms)
+✔ PDF real A4 con 6 Pacientes: mismas páginas que la vista previa, destinatario y tildes legibles (43.2935ms)
+✔ PDF real A4 con 100 Pacientes: mismas páginas que la vista previa, destinatario y tildes legibles (181.1998ms)
+✔ vista previa SVG: muestra el destinatario con texto escapado (2.3116ms)
+✔ no persistencia: sin almacenamiento, consola, URL ni destinos externos; la RPC no recibe datos del documento (1.7136ms)
+✔ dos entradas, un solo flujo: Novedades e Informes llevan a la misma ruta (0.8727ms)
+✔ elegibilidad: Robo con todos sus vínculos; nunca degrada al espejo animal_id (1.4491ms)
+✔ datos: denunciante obligatorio solo nombre y vínculo; DNI y resto opcionales (1.1442ms)
+✔ descripción visual: solo sexo y pelaje registrados (0.1294ms)
+✔ modelo: todos los Pacientes en orden, faltantes explícitos y sin datos de Tutor ni domicilio (9.0734ms)
+✔ redacción: no afirma denuncia presentada, separa denunciante y firmante y no simula firma (9.4073ms)
+✔ vista previa y emitido comparten maquetación; cambia solo la identificación (7.294ms)
+✔ paginación A4 con 1 Pacientes: tarjetas y fotos enteras, numeración correcta (3.099ms)
+✔ paginación A4 con 2 Pacientes: tarjetas y fotos enteras, numeración correcta (2.3549ms)
+✔ paginación A4 con 6 Pacientes: tarjetas y fotos enteras, numeración correcta (3.265ms)
+✔ paginación A4 con 12 Pacientes: tarjetas y fotos enteras, numeración correcta (4.4149ms)
+✔ paginación A4 con 100 Pacientes: tarjetas y fotos enteras, numeración correcta (20.5379ms)
+✔ fotos faltantes y proporciones extremas conservan la maquetación (3.9146ms)
+✔ textos largos: el hecho fluye entre páginas sin perder contenido; palabras y nombres desmesurados no desbordan (104.8428ms)
+✔ bloques de responsables enteros en una página (54.6937ms)
+✔ texto fuera de WinAnsi se reemplaza y se cuenta; tildes y comillas se conservan (0.9845ms)
+✔ cambios de origen: la firma detecta edición del hecho, de un Paciente o de su foto (0.4178ms)
+✔ PDF real A4 con 1 Pacientes: mismas páginas que la vista previa y texto legible (73.8423ms)
+✔ PDF real A4 con 6 Pacientes: mismas páginas que la vista previa y texto legible (42.5731ms)
+✔ PDF real A4 con 100 Pacientes: mismas páginas que la vista previa y texto legible (153.6948ms)
+✔ PDF: una foto prevista y ausente detiene la generación (no se finge) (4.684ms)
+✔ vista previa SVG: mismas operaciones, marca de agua y texto escapado (2.8228ms)
+✔ fotos: ausentes y fallidas se declaran; nunca detienen el informe (0.679ms)
+✔ permisos: solo ADMINISTRADOR y PROFESIONAL activos (0.2177ms)
+✔ no persistencia: el módulo no usa almacenamiento, consola, URL, WhatsApp ni destinos externos (2.0523ms)
+✔ librería PDF incluida: versión 4.2.1 sin modificar (2.619ms)
+ℹ tests 45
+ℹ suites 0
+ℹ pass 45
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 711.4044
+ℹ tests 76
+ℹ pass 75
+ℹ fail 1

@@ -45,7 +45,7 @@ export async function mountNovedadesList(contenedor, ctx) {
             <td class="rodeo-table-acciones">
               <a href="#novedades/ver/${n.id}">Ver</a>
               ${puedeEditar ? ` <a href="#novedades/editar/${n.id}">Editar</a>` : ''}
-              ${multi && n.tipo === 'robo' && puedeGenerarInformeFormal(ctx.perfil) ? ` <a href="#informes/robo/${n.id}">Crear informe</a>` : ''}
+              ${multi && ['robo', 'fallecimiento'].includes(n.tipo) && puedeGenerarInformeFormal(ctx.perfil) ? ` <a href="#informes/${n.tipo}/${n.id}">Crear informe</a>` : ''}
             </td>
           </tr>`;
     };

@@ -99,7 +99,7 @@ export async function mountNovedadDetail(contenedor, ctx, id) {
       <div class="rodeo-card-header">
         <h2>Novedad — ${escapeHtml(novedad.fecha)}</h2>
         <div class="nv-acciones-cabecera">
-          ${multi && novedad.tipo === 'robo' && puedeGenerarInformeFormal(ctx.perfil) ? `<a class="rodeo-btn" href="#informes/robo/${novedad.id}">Crear informe</a>` : ''}
+          ${multi && ['robo', 'fallecimiento'].includes(novedad.tipo) && puedeGenerarInformeFormal(ctx.perfil) ? `<a class="rodeo-btn" href="#informes/${novedad.tipo}/${novedad.id}">Crear informe</a>` : ''}
           ${puedeEditar ? `<a class="rodeo-btn" href="#novedades/editar/${novedad.id}">Editar</a>` : ''}
         </div>
       </div>
