@@ -1,0 +1,195 @@
+### preparacion
+PASS cliente frontend reconstruido con API local
+PASS copia web actualizada: 124 archivos
+### A. frontend nuevo sin la migracion de Fallecimiento
+PASS login PROFESIONAL (viewport movil 390x844)
+PASS fotos sinteticas en Storage privado
+INFO frontend nuevo sin la migracion de Fallecimiento: No tenés autorización para emitir este informe o la Novedad ya no está disponible. Volver a Informes
+PASS sin la migracion: el informe no se prepara ni emite y no rompe la pantalla
+PASS sin la migracion: Informe Diario operativo
+RESUMEN pass=4 fail=0
+### migracion de Fallecimiento
+P1 postgres sin JWT | OK
+P2 base del Informe de Robo presente | OK
+P3 funcion de Fallecimiento libre | OK
+P4 columnas de causa (BIT-19) | OK
+P5 restricciones de la traza esperadas | OK
+P6 firmantes_elegibles identica a la publicada | OK
+P7 el CHECK de tipos admite fallecimiento | OK
+Q1 restriccion de pares tipo/formato | OK
+Q2 columnas de la traza sin cambios | OK
+Q3 tres funciones definer con search_path fijo | OK
+Q4 execute solo authenticated | OK
+Q5 firmantes admite robo y fallecimiento | OK
+Q6 privilegios de la tabla sin cambios | OK
+Q7 unica policy, de lectura | OK
+### B. frontend publicado 345cda0 sobre la base migrada: prueba de Robo
+PASS cliente frontend reconstruido con API local
+PASS login PROFESIONAL (viewport movil 390x844)
+PASS 106 fotos sinteticas en Storage privado
+PASS foto con orientacion EXIF 6 se endereza y reduce
+PASS Robos sinteticos de 12 y 100 Pacientes
+PASS entrada A: la ficha del Robo ofrece «Crear informe»
+PASS entrada A: el listado ofrece «Crear informe» en cada Robo
+PASS revision: 12 Pacientes, fotos y faltantes declarados
+PASS validacion: exige nombre y vinculo; DNI opcional
+PASS no se recolecta domicilio ni datos del Tutor
+PASS PROFESIONAL: responsable fijo en si mismo
+PASS campos sin autocompletado del navegador
+PASS sin desborde horizontal en movil
+PASS vista previa: varias paginas A4 con los 12 equinos
+PASS vista previa: datos del denunciante y sin registrar emision
+PASS emitir deshabilitado hasta confirmar la revision
+PASS al salir se libera: no quedan datos del denunciante en pantalla
+PASS al volver, el formulario esta vacio (nada persistido)
+PASS entrada B produce el mismo documento que la entrada A
+PASS emision registrada en el servidor (1)
+PASS traza minima: tipo, formato y actor
+PASS PDF descargado con nombre sin datos personales
+PASS PDF: contenido y datos del denunciante
+PASS PDF = vista previa (mismas palabras, salvo identificacion de emision)
+PASS PDF: mismas paginas que la vista previa
+INFO PDF 12 pacientes: 6 paginas, 351 KB
+PASS reemitir sin cambios no duplica la emision
+PASS compartir: solo el archivo PDF, sin texto ni datos aparte
+PASS compartir no registra otra emision ni entrega
+PASS sin Web Share: solo descarga y explicacion
+PASS cambio del hecho tras la vista previa: no emite y obliga a revisar
+PASS tras revisar, el contenido nuevo es una nueva emision (2)
+PASS Novedad eliminada: no emite y lo explica
+PASS navegador: nada del denunciante en almacenamiento, cookies ni URL
+PASS red: ninguna solicitud (URL o cuerpo) lleva datos del denunciante ni el lugar
+PASS red: el registro solo envia referencias
+PASS red: no se sube ningun PDF ni informe a Storage o tablas
+PASS consola: sin datos personales, enlaces firmados, excepciones ni violaciones CSP propias
+PASS sin solicitudes fuera del Laboratorio local
+PASS 100 Pacientes: todos presentes, fotos embebidas y paginas coherentes
+INFO PDF 100 pacientes: 35 paginas, 5.8 MB, flujo completo 3.2 s (equipo de escritorio)
+PASS Informe Diario operativo con la base migrada
+PASS Informe Mensual operativo
+PASS ADMINISTRADOR elige entre profesionales elegibles (no figura el propio admin)
+PASS ADMINISTRADOR emite
+PASS OPERADOR: Informes sin tarjeta de Robo; Diario/Mensual como antes
+PASS OPERADOR: la ficha no ofrece «Crear informe»
+PASS OPERADOR: ruta directa bloqueada
+PASS OPERADOR: el servidor deniega la RPC y no lee emisiones
+RESUMEN pass=46 fail=0
+### C. frontend nuevo: regresion de Robo
+PASS cliente frontend reconstruido con API local
+PASS copia web actualizada: 124 archivos
+PASS login PROFESIONAL (viewport movil 390x844)
+PASS 106 fotos sinteticas en Storage privado
+PASS foto con orientacion EXIF 6 se endereza y reduce
+PASS Robos sinteticos de 12 y 100 Pacientes
+PASS entrada A: la ficha del Robo ofrece «Crear informe»
+PASS entrada A: el listado ofrece «Crear informe» en cada Robo
+PASS revision: 12 Pacientes, fotos y faltantes declarados
+PASS validacion: exige nombre y vinculo; DNI opcional
+PASS no se recolecta domicilio ni datos del Tutor
+PASS PROFESIONAL: responsable fijo en si mismo
+PASS campos sin autocompletado del navegador
+PASS sin desborde horizontal en movil
+PASS vista previa: varias paginas A4 con los 12 equinos
+PASS vista previa: datos del denunciante y sin registrar emision
+PASS emitir deshabilitado hasta confirmar la revision
+PASS al salir se libera: no quedan datos del denunciante en pantalla
+PASS al volver, el formulario esta vacio (nada persistido)
+PASS entrada B produce el mismo documento que la entrada A
+PASS emision registrada en el servidor (1)
+PASS traza minima: tipo, formato y actor
+PASS PDF descargado con nombre sin datos personales
+PASS PDF: contenido y datos del denunciante
+PASS PDF = vista previa (mismas palabras, salvo identificacion de emision)
+PASS PDF: mismas paginas que la vista previa
+INFO PDF 12 pacientes: 6 paginas, 351 KB
+PASS reemitir sin cambios no duplica la emision
+PASS compartir: solo el archivo PDF, sin texto ni datos aparte
+PASS compartir no registra otra emision ni entrega
+PASS sin Web Share: solo descarga y explicacion
+PASS cambio del hecho tras la vista previa: no emite y obliga a revisar
+PASS tras revisar, el contenido nuevo es una nueva emision (2)
+PASS Novedad eliminada: no emite y lo explica
+PASS navegador: nada del denunciante en almacenamiento, cookies ni URL
+PASS red: ninguna solicitud (URL o cuerpo) lleva datos del denunciante ni el lugar
+PASS red: el registro solo envia referencias
+PASS red: no se sube ningun PDF ni informe a Storage o tablas
+PASS consola: sin datos personales, enlaces firmados, excepciones ni violaciones CSP propias
+PASS sin solicitudes fuera del Laboratorio local
+PASS 100 Pacientes: todos presentes, fotos embebidas y paginas coherentes
+INFO PDF 100 pacientes: 35 paginas, 5.8 MB, flujo completo 3.1 s (equipo de escritorio)
+PASS Informe Diario operativo con la base migrada
+PASS Informe Mensual operativo
+PASS ADMINISTRADOR elige entre profesionales elegibles (no figura el propio admin)
+PASS ADMINISTRADOR emite
+PASS OPERADOR: Informes sin tarjeta de Robo; Diario/Mensual como antes
+PASS OPERADOR: la ficha no ofrece «Crear informe»
+PASS OPERADOR: ruta directa bloqueada
+PASS OPERADOR: el servidor deniega la RPC y no lee emisiones
+RESUMEN pass=46 fail=0
+### D. Informe de Fallecimiento
+PASS login PROFESIONAL (viewport movil 390x844)
+PASS fotos sinteticas en Storage privado
+PASS Novedades de Fallecimiento sinteticas creadas
+PASS entrada A: la ficha del Fallecimiento ofrece «Crear informe»
+PASS entrada A: el listado ofrece «Crear informe» en los Fallecimientos propios
+PASS revision: 3 Pacientes, causas registradas y fotos/faltantes
+PASS destinatario vacio: no avanza y lo explica
+PASS destinatario solo con espacios: no avanza
+PASS un solo formulario: destinatario, hecho, responsable y descripciones juntos
+PASS PROFESIONAL: responsable fijo en si mismo
+PASS campos sin autocompletado
+PASS sin desborde horizontal en movil
+PASS vista previa: destinatario, 3 Pacientes, causas diferenciadas
+PASS vista previa: sin texto policial; aclara que no es necropsia
+PASS vista previa sin emision; emitir deshabilitado hasta confirmar
+PASS al salir se libera: no quedan datos del formulario en pantalla
+PASS entrada B: el selector lista solo los Fallecimientos accesibles
+PASS al volver, el destinatario esta vacio (nada persistido)
+PASS entrada B produce el mismo documento que la entrada A
+PASS emision registrada (1)
+PASS traza minima: tipo, formato, actor y Novedad
+PASS PDF descargado con nombre sin datos personales
+PASS PDF: destinatario, complementos, causas, tildes y firmante
+PASS PDF = vista previa (mismas palabras, salvo identificacion de emision)
+PASS PDF: mismas paginas que la vista previa
+INFO PDF 3 Pacientes: 2 paginas, 17 KB
+PASS reemitir sin cambios no duplica
+PASS compartir: solo el archivo, sin otra emision
+INFO cambio directo de causa individual: marca de la Novedad sin cambios
+PASS causa modificada tras la vista previa: no emite y obliga a revisar
+PASS tras revisar, el contenido nuevo es otra emision (2)
+PASS Novedad en Papelera: no emite y lo explica
+PASS causa desconocida visible en la revision
+PASS un Paciente: causa y lugar declarados como no informados, sin antecedentes ni matricula
+PASS un Paciente: PDF = vista previa
+PASS navegador: nada del formulario en almacenamiento, cookies ni URL
+PASS red: ninguna solicitud lleva destinatario ni complementos
+PASS red: el registro solo envia referencias
+PASS no se sube ningun PDF a Storage
+PASS consola: sin datos del formulario, enlaces firmados, excepciones ni violaciones CSP propias
+PASS sin solicitudes fuera del Laboratorio local
+PASS emitir no modifica estado ni historial de Pacientes
+PASS PROFESIONAL sin acceso a Beta: ruta directa no prepara nada
+PASS PROFESIONAL sin acceso a Beta: el servidor deniega ambas RPC
+PASS Informe Diario se genera e incluye los Fallecimientos
+PASS Informe Mensual se genera con el periodo del hecho
+INFO Diario: Informe Diario FECHA Buscar actividad Establecimientos con actividad registrada por vos el 20/11/2026: Estancia Alfa Ficticia Todos Ninguno Generar informe 📋 Copiar informe 📲 Enviar por WhatsApp 2 evento(s) en 1 establecimiento(s) seleccionado(s). 📍 Estancia Alfa Ficticia 2 evento(s) · 0 Jornadas · 0 Visitas · 0 Atenciones · 0 Observaciones · 2 Novedades JORNADAS (0) Sin jornadas en este establecimiento. VISITAS (
+PASS ADMINISTRADOR ve los Fallecimientos de ambos establecimientos
+PASS sin profesional elegible en Beta: no permite continuar y lo explica
+PASS ADMINISTRADOR elige profesional elegible (no figura el admin)
+PASS ADMINISTRADOR emite
+PASS OPERADOR_CAMPO: sin tarjeta de Fallecimiento
+PASS OPERADOR_CAMPO: la ficha no ofrece «Crear informe»
+PASS OPERADOR_CAMPO: ruta directa bloqueada
+INFO OPERADOR_CAMPO en la ruta directa: Tu rol no genera informes formales. Volver a Informes
+PASS OPERADOR_CAMPO: el servidor deniega las RPC y no lee emisiones
+PASS ASISTENTE_VETERINARIO: sin tarjeta de Fallecimiento
+PASS ASISTENTE_VETERINARIO: la ficha no ofrece «Crear informe»
+PASS ASISTENTE_VETERINARIO: ruta directa bloqueada
+INFO ASISTENTE_VETERINARIO en la ruta directa: No tenés acceso a informes.
+PASS ASISTENTE_VETERINARIO: el servidor deniega las RPC y no lee emisiones
+RESUMEN pass=56 fail=0
+FASES_CON_FALLOS=0
+### restauracion
+PASS Laboratorio restaurado (esquema public, datos base y objetos de Storage iguales)
+PASS copia web del Laboratorio restaurada

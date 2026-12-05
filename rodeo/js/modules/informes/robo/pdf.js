@@ -29,10 +29,10 @@ export function crearMedidor(JsPDF) {
 }
 
 /** @param imagenes Map animal_id -> { dataUrl } (JPEG ya orientado y reducido). */
-export function generarPDF(JsPDF, paginas, imagenes, { comprimir = true } = {}) {
+export function generarPDF(JsPDF, paginas, imagenes, { comprimir = true, titulo = 'Informe de sustracción de equinos' } = {}) {
   const doc = nuevoDocumento(JsPDF, { compress: comprimir });
   // Metadatos sin datos personales.
-  doc.setProperties({ title: 'Informe de sustracción de equinos', creator: 'Bitácora de Rodeo' });
+  doc.setProperties({ title: titulo, creator: 'Bitácora de Rodeo' });
   paginas.forEach((ops, i) => {
     if (i > 0) doc.addPage('a4', 'portrait');
     for (const op of ops) {

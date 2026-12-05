@@ -96,6 +96,16 @@ export function firmaOrigen(novedad, establecimientoNombre) {
 
 export const plural = (n, uno, varios) => (n === 1 ? uno : varios);
 
+// Declara cuántas fotografías se incorporaron y cuáles faltan, por número de ficha.
+export function lineasDocumentacion(fichas, uno, varios) {
+  const lineas = [`Fotografías incorporadas a este informe: ${fichas.filter((e) => e.foto === 'ok').length} de ${fichas.length}.`];
+  const sinRegistro = fichas.filter((e) => e.foto === 'sin_foto').map((e) => e.numero);
+  const noDisponibles = fichas.filter((e) => e.foto !== 'ok' && e.foto !== 'sin_foto').map((e) => e.numero);
+  if (sinRegistro.length) lineas.push(`Sin fotografía registrada: ${plural(sinRegistro.length, uno, varios)} ${sinRegistro.join(', ')}.`);
+  if (noDisponibles.length) lineas.push(`Fotografía registrada que no pudo incorporarse: ${plural(noDisponibles.length, uno, varios)} ${noDisponibles.join(', ')}.`);
+  return lineas;
+}
+
 /**
  * @param fotos Map animal_id -> { estado: 'ok'|'sin_foto'|'no_disponible', ancho, alto }
  * @param emision null en la vista previa; { id, fecha: 'YYYY-MM-DD' } una vez registrada.
@@ -132,12 +142,7 @@ export function construirModelo({ novedad, establecimientoNombre, datos, firmant
   });
 
   const incorporadas = equinos.filter((e) => e.foto === 'ok').length;
-  const faltantes = equinos.filter((e) => e.foto !== 'ok');
-  const documentacion = [`Fotografías incorporadas a este informe: ${incorporadas} de ${cantidad}.`];
-  const sinRegistro = faltantes.filter((e) => e.foto === 'sin_foto').map((e) => e.numero);
-  const noDisponibles = faltantes.filter((e) => e.foto === 'no_disponible').map((e) => e.numero);
-  if (sinRegistro.length) documentacion.push(`Sin fotografía registrada: ${plural(sinRegistro.length, 'equino', 'equinos')} ${sinRegistro.join(', ')}.`);
-  if (noDisponibles.length) documentacion.push(`Fotografía registrada que no pudo incorporarse: ${plural(noDisponibles.length, 'equino', 'equinos')} ${noDisponibles.join(', ')}.`);
+  const documentacion = lineasDocumentacion(equinos, 'equino', 'equinos');
 
   const d = datos.denunciante;
   const establecimiento = o(establecimientoNombre, 'Establecimiento');
@@ -173,6 +178,24 @@ export function construirModelo({ novedad, establecimientoNombre, datos, firmant
     caracteresReemplazados: 0,
   };
   modelo.caracteresReemplazados = contador.n;
+  modelo.estructura = {
+    antes: [
+      { numero: '01', titulo: 'Objeto', parrafos: [[modelo.objeto]] },
+      {
+        numero: '02', titulo: 'Descripción del hecho',
+        parrafos: [[modelo.descripcion], ...(modelo.observaciones ? [['Observaciones complementarias', { tam: 10, negrita: true, despues: 0.5 }], [modelo.observaciones]] : [])],
+      },
+    ],
+    identificacion: { numero: '03', titulo: 'Identificación de los animales' },
+    despues: [
+      { numero: '04', titulo: 'Documentación acompañada', parrafos: modelo.documentacion.map((linea) => [linea]) },
+      { numero: '05', titulo: 'Solicitud a la autoridad policial', minimo: 18, parrafos: [[modelo.solicitud]] },
+    ],
+    responsables: [
+      { numero: '', titulo: 'Responsable de realizar la denuncia', pares: modelo.denunciante, nota: 'Persona indicada para presentar la denuncia. Este informe no acredita que haya sido presentada.' },
+      { numero: '06', titulo: 'Responsable del informe', pares: modelo.firmante },
+    ],
+  };
   return modelo;
 }
 
