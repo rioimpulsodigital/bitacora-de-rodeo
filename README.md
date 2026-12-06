@@ -154,3 +154,7 @@ Proyecto desarrollado por **Rio Impulso Digital**.
 Este proyecto se distribuye bajo la licencia MIT.
 
 Consulta el archivo `LICENSE` para más información.
+
+## Publicación web (BIT-79)
+
+El artefacto saneado de Cloudflare Pages se genera con `node scripts/build-pages.mjs` y se publica desde `dist/pages-public`. Los auxiliares de desarrollo y pruebas permanecen versionados, fuera del artefacto público.
