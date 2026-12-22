@@ -14,12 +14,12 @@ for f in $M/jornadas/migration-BIT-49-papelera-jornadas.sql $M/jornadas/migratio
   # Los archivos de BIT-49 no traen transacción propia (sus BEGIN son cuerpos de función): se envuelven para todo-o-nada.
   { echo "BEGIN;"; cat "$f"; echo "COMMIT;"; } | PSQL >/dev/null
 done
-echo "[4/6] BIT-61: inmutabilidad de establecimiento en Jornadas"
+echo "[4/6] BIT-61: Jornadas con establecimiento inmutable, jornada_habilitada, policy INSERT y GRANT INSERT por columna (sin la semilla real de 2g)"
 python -I -X utf8 - "$M/jornadas/migration-BIT-61-final.sql" <<'PY' | PSQL >/dev/null
 import sys,re
-t=open(sys.argv[1],encoding='utf-8').read()
-a=t.index('CREATE OR REPLACE FUNCTION public.jornadas_bloquear_cambio_establecimiento')
-b=t.index('-- ── 2d) Función tiene_jornada_habilitada')
+t=open(sys.argv[1],encoding='utf-8').read().replace('\r\n','\n')
+a=t.index('ALTER TABLE public.jornadas\n  ADD COLUMN IF NOT EXISTS establecimiento_id')
+b=t.index('-- ── 2g) Habilitar a Etel')
 print(t[a:b])
 PY
 echo "[5/6] BIT-63: created_by y establecimiento inmutables (Observaciones / Visitas)"

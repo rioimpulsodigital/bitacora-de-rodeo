@@ -144,3 +144,33 @@ test('el frontend no hace DELETE físico ni escribe deleted_at / deleted_by', ()
     assert.doesNotMatch(t, /\b(deleted_at|deleted_by)\s*:/, `${f}: escribe deleted_at/deleted_by`);
   }
 });
+
+// BIT-81 — 05 (H1): la guardia de traslado vive en el trigger existente y no reescribe bit70_trasladar_paciente.
+test('H1: bit81_proteger_papelera impide trasladar un registro en la Papelera (cualquier rol) y no toca la función de BIT-70', () => {
+  const mig = leer('js', 'modules', 'papelera', 'migration-BIT-81-papelera-transversal.sql');
+  const f = mig.slice(mig.indexOf('CREATE OR REPLACE FUNCTION public.bit81_proteger_papelera()'), mig.indexOf('-- 3.2'));
+  assert.match(f, /TG_OP = 'UPDATE' AND OLD\.deleted_at IS NOT NULL/, 'la guardia solo actúa sobre registros que YA estaban en la Papelera');
+  assert.match(f, /establecimiento_actual_id/); assert.match(f, /'establecimiento_id'/);
+  assert.match(f, /no se puede trasladar/);
+  // La guardia va ANTES del bloque que depende del rol: no la evita ningún rol ni función SECURITY DEFINER.
+  assert.ok(f.indexOf('no se puede trasladar') < f.indexOf("current_user IN ('authenticated', 'anon')"));
+  assert.doesNotMatch(mig, /CREATE (OR REPLACE )?FUNCTION public\.bit70_trasladar_paciente/, 'no se reescribe la función de BIT-70');
+  assert.match(leer('js', 'modules', 'papelera', 'postflight-BIT-81-papelera.sql'), /no se puede trasladar/, 'el postflight verifica la guardia');
+});
+
+// BIT-81 — 05 (H2): la extracción de definiciones es solo lectura, por secciones acotadas y con control de completitud.
+test('H2: definiciones-produccion-BIT-81-solo-lectura.sql tiene 10 secciones de solo lectura, con control y sin leer datos de la aplicación', () => {
+  const t = leer('js', 'modules', 'papelera', 'definiciones-produccion-BIT-81-solo-lectura.sql');
+  const partes = t.split(/^-- >>> SECCIÓN (S\d\d) — /m);
+  const secciones = new Map(); for (let i = 1; i < partes.length; i += 2) secciones.set(partes[i], partes[i + 1].split('\n').slice(1).join('\n'));
+  assert.deepEqual([...secciones.keys()], ['S01', 'S02', 'S03', 'S04', 'S05', 'S06', 'S07', 'S08', 'S09', 'S10']);
+  for (const [s, sql] of secciones) {
+    const sinLiterales = sql.replace(/--[^\n]*/g, '').replace(/'(?:[^']|'')*'/g, "''");
+    assert.match(sinLiterales, /^\s*(WITH|SELECT)\b/i, `${s}: debe empezar con WITH/SELECT`);
+    assert.doesNotMatch(sinLiterales, /\b(INSERT|UPDATE|DELETE|DROP|TRUNCATE|GRANT|REVOKE|CREATE|ALTER)\b/i, `${s}: sin DML/DDL`);
+    assert.doesNotMatch(sinLiterales, /\bFROM\s+public\.(animales|lotes|visitas|observaciones_campo|novedades_establecimiento|lotes_animales|jornadas|atenciones_clinicas)\b/i, `${s}: no lee datos de la aplicación`);
+    assert.match(sql, /'#CONTROL'/, `${s}: fila de control`);
+    assert.match(sql, /length\(definicion\) AS largo/, `${s}: columna largo`);
+    assert.equal((sql.match(/;/g) || []).filter((_, i, a) => i === a.length - 1).length, 1);
+  }
+});

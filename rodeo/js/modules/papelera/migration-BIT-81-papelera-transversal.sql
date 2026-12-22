@@ -1,5 +1,5 @@
 -- BIT-81 — Papelera transversal: Pacientes (Catastro), Lotes, Visitas y Observaciones + refuerzos de Novedades
--- ESTADO: PREPARADA PARA LABORATORIO (revisión BIT-81 — 03). NO APLICADA EN PRODUCCIÓN. Requiere autorización expresa de liberación.
+-- ESTADO: PREPARADA PARA LABORATORIO (revisión BIT-81 — 05). NO APLICADA EN PRODUCCIÓN. Requiere autorización expresa de liberación.
 -- Ejecutar como postgres en el editor SQL, DESPUÉS de correr preflight-BIT-81-papelera.sql sin ningún STOP.
 -- Una sola transacción: si algo no coincide con lo esperado, aborta sin dejar cambios.
 --
@@ -32,6 +32,10 @@
 --  9. BIT-81 — 03: el estado PREVIO exacto de lo que esta migración quita o reemplaza (policies DELETE, privilegios, definición y
 --     permisos de restore_novedad / hard_delete_novedad) se guarda dentro de la misma transacción en public.bit81_baseline;
 --     el rollback lo restaura sentencia por sentencia (baseline exacta, no una reconstrucción desde texto del repositorio).
+-- 10. BIT-81 — 05 (H1): un registro en la Papelera no puede cambiar de establecimiento. Lo garantiza el mismo trigger
+--     bit81_proteger_papelera (guardia existente, sin reescribir bit70_trasladar_paciente): bit70_trasladar_paciente es SECURITY DEFINER
+--     y lee la fila sin RLS, así que trasladaba un Paciente de la Papelera de un establecimiento a la de otro. Los traslados de registros
+--     activos y la restauración no se afectan.
 -- No toca policies de SELECT/INSERT/UPDATE existentes, datos, ni Atenciones Clínicas (la anulación clínica de BIT-35 no se modifica).
 --
 -- ─── DECISIONES ──────────────────────────────────────────────────────────
@@ -282,6 +286,15 @@ REVOKE ALL ON FUNCTION public.bit81_exigir_rol(text[]), public.bit81_contar(text
 CREATE OR REPLACE FUNCTION public.bit81_proteger_papelera()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $f$
 BEGIN
+  -- BIT-81 — 05 (H1): un registro que está en la Papelera NO cambia de establecimiento, sea cual sea el rol o la función que lo intente
+  -- (incluidas las SECURITY DEFINER existentes, p. ej. bit70_trasladar_paciente, que leen la fila sin pasar por RLS).
+  -- Restaurar solo limpia deleted_at/deleted_by (nunca toca el establecimiento), así que la restauración no se ve afectada;
+  -- el traslado de un registro activo tampoco (OLD.deleted_at es NULL).
+  IF TG_OP = 'UPDATE' AND OLD.deleted_at IS NOT NULL
+     AND ((to_jsonb(NEW) -> 'establecimiento_actual_id') IS DISTINCT FROM (to_jsonb(OLD) -> 'establecimiento_actual_id')
+          OR (to_jsonb(NEW) -> 'establecimiento_id') IS DISTINCT FROM (to_jsonb(OLD) -> 'establecimiento_id')) THEN
+    RAISE EXCEPTION 'El registro está en la Papelera: no se puede trasladar. Restauralo primero.' USING ERRCODE = '22023';
+  END IF;
   IF current_user IN ('authenticated', 'anon') THEN
     IF TG_OP = 'INSERT' AND (NEW.deleted_at IS NOT NULL OR NEW.deleted_by IS NOT NULL) THEN
       RAISE EXCEPTION 'Un registro no puede crearse en la Papelera.' USING ERRCODE = '42501';

@@ -1,7 +1,7 @@
 -- BIT-81 — POSTFLIGHT de la migración de Papelera transversal.
 -- SOLO LECTURA. Se ejecuta DESPUÉS de la migración. Una fila por verificación con estado OK / FALLA.
 -- Cualquier FALLA: no publicar el frontend; evaluar el rollback (ver PROCEDIMIENTO-PRODUCCION-BIT-81.md).
--- ESTADO: revisión BIT-81 — 03 (cierre del DELETE directo, baseline, Storage). Preparado en LOCAL. No ejecutado en Producción.
+-- ESTADO: revisión BIT-81 — 05 (cierre del DELETE directo, baseline, Storage, guardia de traslado de la Papelera). Preparado en LOCAL. No ejecutado en Producción.
 
 WITH
 cols AS (
@@ -100,6 +100,15 @@ baseline AS (
          AND NOT has_table_privilege('anon', 'public.bit81_baseline', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.bit81_baseline', 'SELECT')
          THEN 'OK' ELSE 'FALLA' END, 'Sin SELECT para anon ni authenticated'
 ),
+traslado AS (
+  -- H1 (BIT-81 — 05): el trigger de la Papelera impide cambiar de establecimiento a un registro eliminado.
+  SELECT 'Guardia: un registro en la Papelera no se traslada (bit81_proteger_papelera)' AS verificacion,
+         CASE WHEN to_regprocedure('public.bit81_proteger_papelera()') IS NOT NULL
+               AND (SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.bit81_proteger_papelera()')) LIKE '%establecimiento_actual_id%'
+               AND (SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.bit81_proteger_papelera()')) LIKE '%no se puede trasladar%'
+              THEN 'OK' ELSE 'FALLA' END AS estado,
+         'Cubre bit70_trasladar_paciente (SECURITY DEFINER) sin reescribirla' AS detalle
+),
 storage AS (
   SELECT 'Storage: policy bit81_fotos_delete_restrictiva' AS verificacion,
          CASE WHEN EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname='bit81_fotos_delete_restrictiva'
@@ -129,7 +138,7 @@ sin_datos_tocados AS (
 SELECT * FROM (
 SELECT * FROM cols UNION ALL SELECT * FROM funcs UNION ALL SELECT * FROM grants UNION ALL SELECT * FROM helpers
 UNION ALL SELECT * FROM definer UNION ALL SELECT * FROM pols UNION ALL SELECT * FROM trigs UNION ALL SELECT * FROM cierre
-UNION ALL SELECT * FROM baseline UNION ALL SELECT * FROM storage UNION ALL SELECT * FROM sin_datos_tocados
+UNION ALL SELECT * FROM baseline UNION ALL SELECT * FROM traslado UNION ALL SELECT * FROM storage UNION ALL SELECT * FROM sin_datos_tocados
 ) resultado
 ORDER BY CASE estado WHEN 'FALLA' THEN 0 WHEN 'AVISO' THEN 1 ELSE 2 END, verificacion;
 
