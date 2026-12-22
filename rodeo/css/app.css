@@ -612,3 +612,15 @@
 .ir-pagina { display: block; width: 100%; max-width: 720px; height: auto; flex: 0 0 auto; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
 .ir-confirmar { display: flex; gap: 8px; align-items: flex-start; margin: 14px 0 4px; }
 .ir-confirmar input { width: 20px; height: 20px; flex: 0 0 auto; }
+
+/* Papelera transversal (BIT-81): acciones de "Enviar a la Papelera" en listados y fichas. Acción normal y
+   reversible (.rodeo-link-btn, nunca .rodeo-btn-danger). En celulares el área táctil es cómoda. */
+.rodeo-table-acciones .rodeo-papelera-enviar,
+.rodeo-table-acciones .papelera-restaurar { margin-left: 12px; font-weight: 600; color: var(--dark-teal); }
+.rodeo-papelera-enviar { min-height: 32px; }
+.papelera-bloqueo { display: block; margin-top: 4px; max-width: 28ch; color: var(--muted); font-size: 11px; line-height: 1.35; white-space: normal; }
+@media (max-width: 768px) {
+  .rodeo-papelera-enviar, .papelera-restaurar { min-height: 44px; padding: 0 8px; }
+  .papelera-eliminar, .rodeo-table-acciones .rodeo-btn-danger { min-height: 44px; }
+  .rodeo-table-acciones { white-space: normal; }
+}

@@ -1,6 +1,7 @@
 import { listLotes } from './services.js';
 import { escapeHtml } from '../../dashboard.js';
 import { puedeGestionarLotes } from '../../services/permisos.js';
+import { botonEnviarAPapelera, activarEnvioAPapelera, avisoOk } from '../papelera/acciones.js';
 
 export async function mountLotesList(contenedor, ctx) {
   const puedeGestionar = puedeGestionarLotes(ctx.perfil);
@@ -20,6 +21,7 @@ export async function mountLotesList(contenedor, ctx) {
       <td>${escapeHtml(l.notas ?? '—')}</td>
       <td class="rodeo-table-acciones">
         ${puedeGestionar ? `<a href="#animales/lotes/editar/${l.id}">Editar</a>` : ''}
+        ${botonEnviarAPapelera('lote', l.id, { perfil: ctx.perfil })}
       </td>
     </tr>`).join('');
 
@@ -40,4 +42,11 @@ export async function mountLotesList(contenedor, ctx) {
            </table>`
       }
     </div>`;
+
+  activarEnvioAPapelera(contenedor, {
+    alEnviar: async (mensaje) => {
+      await mountLotesList(contenedor, ctx);
+      avisoOk(contenedor, mensaje);
+    },
+  });
 }

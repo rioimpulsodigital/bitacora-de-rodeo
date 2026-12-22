@@ -5,6 +5,7 @@ import { estadoDe, etiquetaEstado, etiquetaAccion, sustentoInactivo, restauracio
 import { LABEL_ESPECIE, LABEL_SEXO, tituloPaciente } from './labels.js';
 import { escapeHtml } from '../../dashboard.js';
 import { puedeEditarPaciente, puedeAccederModulo } from '../../services/permisos.js';
+import { botonEnviarAPapelera, activarEnvioAPapelera, guardarAvisoPendiente } from '../papelera/acciones.js';
 import { bloquearSiEsAjeno, capturarContexto, contextoSigueVigente, MENSAJE_CONTEXTO_CAMBIO } from '../../services/contexto.js';
 import { puedeGestionarLotes } from '../../services/permisos.js';
 
@@ -110,7 +111,10 @@ export async function mountAnimalDetail(contenedor, ctx, id) {
     <div class="rodeo-card rodeo-ficha">
       <div class="rodeo-card-header">
         <h2>${escapeHtml(tituloPaciente(animal))}</h2>
-        ${puedeEditar ? `<a class="rodeo-btn" href="#animales/editar/${animal.id}">Editar</a>` : ''}
+        <div class="nv-acciones-cabecera">
+          ${puedeEditar ? `<a class="rodeo-btn" href="#animales/editar/${animal.id}">Editar</a>` : ''}
+          ${botonEnviarAPapelera('paciente', animal.id, { perfil: ctx.perfil })}
+        </div>
       </div>
 
       <div class="rodeo-ficha-foto" id="ficha-foto">
@@ -155,6 +159,12 @@ export async function mountAnimalDetail(contenedor, ctx, id) {
         <a href="#animales" class="rodeo-link-btn" style="margin-left:0">Volver al listado</a>
       </div>
     </div>`;
+  activarEnvioAPapelera(contenedor, {
+    alEnviar: (mensaje) => {
+      guardarAvisoPendiente(mensaje);
+      location.hash = '#animales';
+    },
+  });
 
   const estadoForm = contenedor.querySelector('#rodeo-estado-form');
   if (estadoForm) {

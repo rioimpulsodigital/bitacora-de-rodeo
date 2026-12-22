@@ -11,6 +11,7 @@ import { etiquetaPaciente } from '../../services/paciente-label.js';
 import { pacientesDeNovedad, detalleSecundario, causasDeNovedad } from './seleccion.js';
 import { bloquearSiEsAjeno, capturarContexto, contextoSigueVigente, MENSAJE_CONTEXTO_CAMBIO } from '../../services/contexto.js';
 import { puedeEditarNovedad, puedeGenerarInformeFormal } from '../../services/permisos.js';
+import { botonEnviarAPapelera, activarEnvioAPapelera } from '../papelera/acciones.js';
 
 function campo(etiqueta, valor, { vacio = 'No informado' } = {}) {
   const hayValor = valor !== null && valor !== undefined && String(valor).trim() !== '';
@@ -101,6 +102,7 @@ export async function mountNovedadDetail(contenedor, ctx, id) {
         <div class="nv-acciones-cabecera">
           ${multi && ['robo', 'fallecimiento'].includes(novedad.tipo) && puedeGenerarInformeFormal(ctx.perfil) ? `<a class="rodeo-btn" href="#informes/${novedad.tipo}/${novedad.id}">Crear informe</a>` : ''}
           ${puedeEditar ? `<a class="rodeo-btn" href="#novedades/editar/${novedad.id}">Editar</a>` : ''}
+          ${botonEnviarAPapelera('novedad', novedad.id, { perfil: ctx.perfil })}
         </div>
       </div>
 
@@ -123,6 +125,12 @@ export async function mountNovedadDetail(contenedor, ctx, id) {
         <a href="#novedades" class="rodeo-link-btn" style="margin-left:0">Volver al listado</a>
       </div>
     </div>`;
+  activarEnvioAPapelera(contenedor, {
+    alEnviar: (mensaje) => {
+      sessionStorage.setItem('_novedades_msg', mensaje);
+      location.hash = '#novedades';
+    },
+  });
 
   const form = contenedor.querySelector('#rodeo-confirmar-evento');
   form?.addEventListener('submit', async (event) => {

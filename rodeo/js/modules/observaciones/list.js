@@ -1,6 +1,7 @@
 import { listObservaciones } from './services.js';
 import { escapeHtml } from '../../dashboard.js';
 import { etiquetaPaciente } from '../../services/paciente-label.js';
+import { botonEnviarAPapelera, activarEnvioAPapelera, avisoOk, mostrarAvisoPendiente } from '../papelera/acciones.js';
 
 // BIT-63: Observación ya no tiene fecha propia -- se muestra la fecha de
 // creación (`created_at`, timestamptz) convertida al día calendario de
@@ -41,6 +42,7 @@ export async function mountObservacionesList(contenedor, ctx) {
       <td class="rodeo-table-acciones">
         <a href="#observaciones/ver/${o.id}">Ver</a>
         <a href="#observaciones/editar/${o.id}">Editar</a>
+        ${botonEnviarAPapelera('observacion', o.id, { perfil: ctx.perfil, registro: o })}
       </td>
     </tr>`).join('');
 
@@ -58,4 +60,12 @@ export async function mountObservacionesList(contenedor, ctx) {
            </table>`
       }
     </div>`;
+
+  mostrarAvisoPendiente(contenedor);
+  activarEnvioAPapelera(contenedor, {
+    alEnviar: async (mensaje) => {
+      await mountObservacionesList(contenedor, ctx);
+      avisoOk(contenedor, mensaje);
+    },
+  });
 }

@@ -5,6 +5,7 @@ import { getObservacion } from './services.js';
 import { escapeHtml } from '../../dashboard.js';
 import { etiquetaPaciente } from '../../services/paciente-label.js';
 import { bloquearSiEsAjeno } from '../../services/contexto.js';
+import { botonEnviarAPapelera, activarEnvioAPapelera, guardarAvisoPendiente } from '../papelera/acciones.js';
 
 function formatFecha(str) {
   if (!str) return '—';
@@ -56,7 +57,10 @@ export async function mountObservacionDetail(contenedor, ctx, id) {
     <div class="rodeo-card rodeo-ficha">
       <div class="rodeo-card-header">
         <h2>Observación de Campo</h2>
-        <a class="rodeo-btn" href="#observaciones/editar/${observacion.id}">Editar</a>
+        <div class="nv-acciones-cabecera">
+          <a class="rodeo-btn" href="#observaciones/editar/${observacion.id}">Editar</a>
+          ${botonEnviarAPapelera('observacion', observacion.id, { perfil: ctx.perfil, registro: observacion })}
+        </div>
       </div>
 
       <div class="rodeo-ficha-grid">
@@ -71,4 +75,10 @@ export async function mountObservacionDetail(contenedor, ctx, id) {
         <a href="#observaciones" class="rodeo-link-btn" style="margin-left:0">Volver al listado</a>
       </div>
     </div>`;
+  activarEnvioAPapelera(contenedor, {
+    alEnviar: (mensaje) => {
+      guardarAvisoPendiente(mensaje);
+      location.hash = '#observaciones';
+    },
+  });
 }

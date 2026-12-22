@@ -6,6 +6,7 @@
 import { getVisita } from './services.js';
 import { escapeHtml } from '../../dashboard.js';
 import { bloquearSiEsAjeno } from '../../services/contexto.js';
+import { botonEnviarAPapelera, activarEnvioAPapelera, guardarAvisoPendiente } from '../papelera/acciones.js';
 
 const LABEL_TIPO = {
   programada: 'Programada',
@@ -60,7 +61,10 @@ export async function mountVisitaDetail(contenedor, ctx, id) {
     <div class="rodeo-card rodeo-ficha">
       <div class="rodeo-card-header">
         <h2>Visita — ${escapeHtml(visita.fecha)}</h2>
-        <a class="rodeo-btn" href="#visitas/editar/${visita.id}">Editar</a>
+        <div class="nv-acciones-cabecera">
+          <a class="rodeo-btn" href="#visitas/editar/${visita.id}">Editar</a>
+          ${botonEnviarAPapelera('visita', visita.id, { perfil: ctx.perfil })}
+        </div>
       </div>
 
       <div class="rodeo-ficha-grid">
@@ -79,4 +83,10 @@ export async function mountVisitaDetail(contenedor, ctx, id) {
         <a href="#visitas" class="rodeo-link-btn" style="margin-left:0">Volver al listado</a>
       </div>
     </div>`;
+  activarEnvioAPapelera(contenedor, {
+    alEnviar: (mensaje) => {
+      guardarAvisoPendiente(mensaje);
+      location.hash = '#visitas';
+    },
+  });
 }

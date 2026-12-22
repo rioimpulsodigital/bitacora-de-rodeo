@@ -3,6 +3,7 @@ import { escapeHtml } from '../../dashboard.js';
 import { etiquetaPaciente } from '../../services/paciente-label.js';
 import { puedeEditarNovedad, puedeGenerarInformeFormal } from '../../services/permisos.js';
 import { pacientesDeNovedad, resumenPacientes } from './seleccion.js';
+import { botonEnviarAPapelera, activarEnvioAPapelera } from '../papelera/acciones.js';
 
 function fmt(isoDate) {
   if (!isoDate) return '—';
@@ -46,6 +47,7 @@ export async function mountNovedadesList(contenedor, ctx) {
               <a href="#novedades/ver/${n.id}">Ver</a>
               ${puedeEditar ? ` <a href="#novedades/editar/${n.id}">Editar</a>` : ''}
               ${multi && ['robo', 'fallecimiento'].includes(n.tipo) && puedeGenerarInformeFormal(ctx.perfil) ? ` <a href="#informes/${n.tipo}/${n.id}">Crear informe</a>` : ''}
+              ${botonEnviarAPapelera('novedad', n.id, { perfil: ctx.perfil })}
             </td>
           </tr>`;
     };
@@ -85,6 +87,13 @@ export async function mountNovedadesList(contenedor, ctx) {
         </div>` : ''}
         <div id="nv-cuerpo">${cuerpoHtml()}</div>
       </div>`;
+
+    activarEnvioAPapelera(contenedor, {
+      alEnviar: (mensaje) => {
+        sessionStorage.setItem('_novedades_msg', mensaje);
+        return mountNovedadesList(contenedor, ctx);
+      },
+    });
 
     if (multi) {
       contenedor.querySelectorAll('[data-filtro]').forEach((b) => {

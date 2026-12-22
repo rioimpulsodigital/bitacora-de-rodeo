@@ -52,3 +52,95 @@ export async function eliminarJornadaDefinitivamente(id) {
   const { error } = await supabase.rpc('hard_delete_jornada', { p_jornada_id: id });
   if (error) throw error;
 }
+
+// ── BIT-81: Pacientes (Catastro), Lotes, Visitas y Observaciones ─────────
+// Mismo contrato que Novedades/Jornadas: una función específica por entidad y operación, validada en el
+// servidor (rol, perfil activo, establecimiento y dependencias). El cliente nunca escribe deleted_at ni borra.
+
+const BUCKET_FOTOS = 'paciente-fotos';
+
+export async function enviarPacienteAPapelera(id) {
+  const { error } = await supabase.rpc('soft_delete_animal', { p_animal_id: id });
+  if (error) throw error;
+}
+export async function listPacientesPapelera(establecimientoId) {
+  const { data, error } = await supabase.rpc('listar_animales_papelera', { p_establecimiento_id: establecimientoId });
+  if (error) throw error;
+  return data ?? [];
+}
+export async function restaurarPaciente(id) {
+  const { error } = await supabase.rpc('restore_animal', { p_animal_id: id });
+  if (error) throw error;
+}
+// confirmarMembresias = true solo cuando la UI ya mostró cuántas asignaciones a lotes se eliminan con el
+// Paciente. Devuelve el resultado del retiro de la foto: 'sin-foto' | 'retirada' | 'pendiente'.
+export async function eliminarPacienteDefinitivamente(id, confirmarMembresias = false) {
+  const { data: fotoPath, error } = await supabase.rpc('hard_delete_animal', {
+    p_animal_id: id,
+    p_confirmar_membresias: confirmarMembresias,
+  });
+  if (error) throw error;
+  if (!fotoPath) return 'sin-foto';
+  // El servidor no puede borrar el archivo de Storage: se intenta acá. Si falla, queda un archivo huérfano
+  // (sin referencia) que se informa; el registro ya fue eliminado.
+  try {
+    const { error: errFoto } = await supabase.storage.from(BUCKET_FOTOS).remove([fotoPath]);
+    return errFoto ? 'pendiente' : 'retirada';
+  } catch {
+    return 'pendiente';
+  }
+}
+
+export async function enviarLoteAPapelera(id) {
+  const { error } = await supabase.rpc('soft_delete_lote', { p_lote_id: id });
+  if (error) throw error;
+}
+export async function listLotesPapelera(establecimientoId) {
+  const { data, error } = await supabase.rpc('listar_lotes_papelera', { p_establecimiento_id: establecimientoId });
+  if (error) throw error;
+  return data ?? [];
+}
+export async function restaurarLote(id) {
+  const { error } = await supabase.rpc('restore_lote', { p_lote_id: id });
+  if (error) throw error;
+}
+export async function eliminarLoteDefinitivamente(id) {
+  const { error } = await supabase.rpc('hard_delete_lote', { p_lote_id: id });
+  if (error) throw error;
+}
+
+export async function enviarVisitaAPapelera(id) {
+  const { error } = await supabase.rpc('soft_delete_visita', { p_visita_id: id });
+  if (error) throw error;
+}
+export async function listVisitasPapelera(establecimientoId) {
+  const { data, error } = await supabase.rpc('listar_visitas_papelera', { p_establecimiento_id: establecimientoId });
+  if (error) throw error;
+  return data ?? [];
+}
+export async function restaurarVisita(id) {
+  const { error } = await supabase.rpc('restore_visita', { p_visita_id: id });
+  if (error) throw error;
+}
+export async function eliminarVisitaDefinitivamente(id) {
+  const { error } = await supabase.rpc('hard_delete_visita', { p_visita_id: id });
+  if (error) throw error;
+}
+
+export async function enviarObservacionAPapelera(id) {
+  const { error } = await supabase.rpc('soft_delete_observacion', { p_observacion_id: id });
+  if (error) throw error;
+}
+export async function listObservacionesPapelera(establecimientoId) {
+  const { data, error } = await supabase.rpc('listar_observaciones_papelera', { p_establecimiento_id: establecimientoId });
+  if (error) throw error;
+  return data ?? [];
+}
+export async function restaurarObservacion(id) {
+  const { error } = await supabase.rpc('restore_observacion', { p_observacion_id: id });
+  if (error) throw error;
+}
+export async function eliminarObservacionDefinitivamente(id) {
+  const { error } = await supabase.rpc('hard_delete_observacion', { p_observacion_id: id });
+  if (error) throw error;
+}

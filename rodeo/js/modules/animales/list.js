@@ -3,6 +3,7 @@ import { LABEL_ESPECIE, tituloPaciente } from './labels.js';
 import { escapeHtml } from '../../dashboard.js';
 import { puedeEditarPaciente } from '../../services/permisos.js';
 import { estadoDe, etiquetaEstado, contarEstados } from './estado-model.js';
+import { botonEnviarAPapelera, activarEnvioAPapelera, avisoOk, mostrarAvisoPendiente } from '../papelera/acciones.js';
 
 export async function mountAnimalesList(contenedor, ctx) {
   contenedor.innerHTML = '<p class="rodeo-loading">Cargando pacientes…</p>';
@@ -36,6 +37,7 @@ export async function mountAnimalesList(contenedor, ctx) {
       <td class="rodeo-table-acciones">
         <a href="#animales/ver/${a.id}">Ver</a>
         ${puedeEditar ? `<a href="#animales/editar/${a.id}">Editar</a>` : ''}
+        ${botonEnviarAPapelera('paciente', a.id, { perfil: ctx.perfil })}
       </td>
     </tr>`;
   }).join('');
@@ -64,4 +66,12 @@ export async function mountAnimalesList(contenedor, ctx) {
            </table></div>`
       }
     </div>`;
+
+  mostrarAvisoPendiente(contenedor);
+  activarEnvioAPapelera(contenedor, {
+    alEnviar: async (mensaje) => {
+      await mountAnimalesList(contenedor, ctx);
+      avisoOk(contenedor, mensaje);
+    },
+  });
 }

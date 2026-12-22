@@ -1,5 +1,6 @@
 import { listVisitas } from './services.js';
 import { escapeHtml } from '../../dashboard.js';
+import { botonEnviarAPapelera, activarEnvioAPapelera, avisoOk, mostrarAvisoPendiente } from '../papelera/acciones.js';
 
 function formatFecha(str) {
   if (!str) return '—';
@@ -41,6 +42,7 @@ export async function mountVisitasList(contenedor, ctx) {
       <td class="rodeo-table-acciones">
         <a href="#visitas/ver/${v.id}">Ver</a>
         <a href="#visitas/editar/${v.id}">Editar</a>
+        ${botonEnviarAPapelera('visita', v.id, { perfil: ctx.perfil })}
       </td>
     </tr>`).join('');
 
@@ -58,4 +60,12 @@ export async function mountVisitasList(contenedor, ctx) {
            </table>`
       }
     </div>`;
+
+  mostrarAvisoPendiente(contenedor);
+  activarEnvioAPapelera(contenedor, {
+    alEnviar: async (mensaje) => {
+      await mountVisitasList(contenedor, ctx);
+      avisoOk(contenedor, mensaje);
+    },
+  });
 }

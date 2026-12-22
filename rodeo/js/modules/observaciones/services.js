@@ -11,7 +11,7 @@ import { supabase } from '../../../../js/core/supabase-client.js';
 export async function listObservaciones(establecimientoId) {
   let q = supabase
     .from('observaciones_campo')
-    .select('id, descripcion, created_at, sujeto_tipo, animal_id, visita_id, establecimiento_id, establecimientos(nombre), visitas(fecha, tipo), animales(nombre, numero_identificacion, especie)');
+    .select('id, descripcion, created_at, created_by, sujeto_tipo, animal_id, visita_id, establecimiento_id, establecimientos(nombre), visitas(fecha, tipo), animales(nombre, numero_identificacion, especie)');
   if (establecimientoId) q = q.eq('establecimiento_id', establecimientoId);
   const { data, error } = await q.order('created_at', { ascending: false });
   if (error) throw error;
@@ -21,7 +21,7 @@ export async function listObservaciones(establecimientoId) {
 export async function getObservacion(id) {
   const { data, error } = await supabase
     .from('observaciones_campo')
-    .select('id, descripcion, created_at, sujeto_tipo, animal_id, lote_id, visita_id, establecimiento_id, establecimientos(id, nombre), visitas(id, fecha, tipo, estado), animales(id, nombre, numero_identificacion, especie)')
+    .select('id, descripcion, created_at, created_by, sujeto_tipo, animal_id, lote_id, visita_id, establecimiento_id, establecimientos(id, nombre), visitas(id, fecha, tipo, estado), animales(id, nombre, numero_identificacion, especie)')
     .eq('id', id)
     .maybeSingle();
   if (error) throw error;
