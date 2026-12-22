@@ -1,7 +1,7 @@
 -- BIT-81 — POSTFLIGHT de la migración de Papelera transversal.
 -- SOLO LECTURA. Se ejecuta DESPUÉS de la migración. Una fila por verificación con estado OK / FALLA.
 -- Cualquier FALLA: no publicar el frontend; evaluar el rollback (ver PROCEDIMIENTO-PRODUCCION-BIT-81.md).
--- ESTADO: preparado en LOCAL. No ejecutado en Producción.
+-- ESTADO: revisión BIT-81 — 03 (cierre del DELETE directo, baseline, Storage). Preparado en LOCAL. No ejecutado en Producción.
 
 WITH
 cols AS (
@@ -69,6 +69,52 @@ trigs AS (
       ('bit81_vinculo_eliminado','lotes_animales'),('bit81_vinculo_eliminado','visitas'),('bit81_vinculo_eliminado','paciente_estado'),
       ('bit81_novedad_estado_guard','novedades_establecimiento')) AS x(tg, t)
 ),
+cierre AS (
+  -- Ningún rol de aplicación borra filas de las 5 tablas: ni privilegio DELETE/TRUNCATE (anon, authenticated) ni policies DELETE/ALL.
+  SELECT 'Sin ' || priv || ' para ' || rol || ' en ' || t AS verificacion,
+         CASE WHEN has_table_privilege(rol, ('public.' || t)::regclass, priv) THEN 'FALLA' ELSE 'OK' END AS estado,
+         'Cierre del DELETE directo (solo las funciones de la Papelera borran)' AS detalle
+    FROM unnest(ARRAY['animales','lotes','visitas','observaciones_campo','novedades_establecimiento']) AS t,
+         unnest(ARRAY['anon','authenticated']) AS rol, unnest(ARRAY['DELETE','TRUNCATE']) AS priv
+  UNION ALL
+  SELECT 'Sin policies DELETE/ALL en ' || t, CASE WHEN EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename=t AND cmd IN ('DELETE','ALL'))
+         THEN 'FALLA' ELSE 'OK' END, 'Cierre del DELETE directo'
+    FROM unnest(ARRAY['animales','lotes','visitas','observaciones_campo','novedades_establecimiento']) AS t
+  UNION ALL
+  -- La desvinculación legítima Paciente↔Lote NO se cierra.
+  SELECT 'lotes_animales conserva su DELETE (desvinculación legítima)',
+         CASE WHEN has_table_privilege('authenticated', 'public.lotes_animales', 'DELETE')
+               AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='lotes_animales' AND cmd='DELETE') THEN 'OK' ELSE 'FALLA' END,
+         'Tabla de unión: quitar a un paciente de un lote no elimina registros'
+),
+baseline AS (
+  SELECT 'Baseline guardada (' || tipo || ')' AS verificacion,
+         CASE WHEN n >= minimo THEN 'OK' ELSE 'FALLA' END AS estado, n::text || ' sentencia(s) para el rollback exacto' AS detalle
+    FROM (SELECT x.tipo, x.minimo, (SELECT count(*) FROM public.bit81_baseline b WHERE b.tipo = x.tipo) AS n
+            FROM (VALUES ('funcion', 2), ('funcion_acl', 4)) AS x(tipo, minimo)) q
+   WHERE to_regclass('public.bit81_baseline') IS NOT NULL
+  UNION ALL
+  SELECT 'Baseline: tabla public.bit81_baseline', CASE WHEN to_regclass('public.bit81_baseline') IS NOT NULL THEN 'OK' ELSE 'FALLA' END, 'Conservar hasta el cierre autorizado de BIT-81'
+  UNION ALL
+  SELECT 'Baseline inaccesible para la aplicación', CASE WHEN to_regclass('public.bit81_baseline') IS NOT NULL
+         AND NOT has_table_privilege('anon', 'public.bit81_baseline', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.bit81_baseline', 'SELECT')
+         THEN 'OK' ELSE 'FALLA' END, 'Sin SELECT para anon ni authenticated'
+),
+storage AS (
+  SELECT 'Storage: policy bit81_fotos_delete_restrictiva' AS verificacion,
+         CASE WHEN EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname='bit81_fotos_delete_restrictiva'
+                           AND permissive='RESTRICTIVE' AND cmd='DELETE') THEN 'OK' ELSE 'FALLA' END AS estado,
+         'La foto de un paciente en la Papelera no se puede retirar' AS detalle
+  UNION ALL
+  SELECT 'Storage: bit81_foto_referenciada con EXECUTE solo para authenticated',
+         CASE WHEN to_regprocedure('public.bit81_foto_referenciada(text)') IS NOT NULL
+               AND has_function_privilege('authenticated', 'public.bit81_foto_referenciada(text)', 'EXECUTE')
+               AND NOT has_function_privilege('anon', 'public.bit81_foto_referenciada(text)', 'EXECUTE') THEN 'OK' ELSE 'FALLA' END, 'SECURITY DEFINER'
+  UNION ALL
+  SELECT 'hard_delete_animal devuelve jsonb {foto_path, foto_compartida}',
+         CASE WHEN to_regprocedure('public.hard_delete_animal(uuid,boolean)') IS NOT NULL
+               AND pg_get_function_result('public.hard_delete_animal(uuid,boolean)'::regprocedure) = 'jsonb' THEN 'OK' ELSE 'FALLA' END, 'Contrato con el frontend'
+),
 sin_datos_tocados AS (
   -- La migración no debe haber enviado nada a la Papelera ni cambiado datos
   SELECT 'Sin registros en Papelera tras migrar: ' || t AS verificacion,
@@ -82,7 +128,8 @@ sin_datos_tocados AS (
 )
 SELECT * FROM (
 SELECT * FROM cols UNION ALL SELECT * FROM funcs UNION ALL SELECT * FROM grants UNION ALL SELECT * FROM helpers
-UNION ALL SELECT * FROM definer UNION ALL SELECT * FROM pols UNION ALL SELECT * FROM trigs UNION ALL SELECT * FROM sin_datos_tocados
+UNION ALL SELECT * FROM definer UNION ALL SELECT * FROM pols UNION ALL SELECT * FROM trigs UNION ALL SELECT * FROM cierre
+UNION ALL SELECT * FROM baseline UNION ALL SELECT * FROM storage UNION ALL SELECT * FROM sin_datos_tocados
 ) resultado
 ORDER BY CASE estado WHEN 'FALLA' THEN 0 WHEN 'AVISO' THEN 1 ELSE 2 END, verificacion;
 

@@ -25,9 +25,52 @@ test('textoBloqueos describe las dependencias en español y omite las nulas', ()
 test('las etiquetas de bloqueo coinciden con las del servidor', () => {
   const sql = leer('js', 'modules', 'papelera', 'migration-BIT-81-papelera-transversal.sql');
   for (const frase of ['atención(es) clínica(s)', 'novedad(es)', 'observación(es)', 'visita(s)', 'paciente(s) asignado(s)',
-    'asignación(es) histórica(s) de paciente', 'registro(s) de estado del paciente (robo / fallecimiento)']) {
+    'asignación(es) histórica(s) de paciente', 'registro(s) de estado del paciente (robo / fallecimiento)',
+    'registro(s) de historial de tutores', 'registro(s) de historial de ubicación o traslado']) {
     assert.ok(sql.includes(frase), `el SQL no contiene "${frase}"`);
   }
+  // Paridad exacta clave por clave: cada WHEN 'clave' THEN 'texto' del SQL produce el mismo texto en el cliente.
+  const bloque = sql.slice(sql.indexOf('bit81_texto_bloqueos(p jsonb)'), sql.indexOf('-- 2.4'));
+  const pares = [...bloque.matchAll(/WHEN '(\w+)' THEN '([^']+)'/g)];
+  assert.ok(pares.length >= 9, `se esperaban ≥9 etiquetas en el SQL, hay ${pares.length}`);
+  for (const [, clave, texto] of pares) assert.equal(textoBloqueos({ [clave]: 2 }), `2 ${texto}`, `la clave ${clave} difiere entre SQL y cliente`);
+});
+
+test('los historiales del Paciente bloquean con motivo visible y no tienen salida de borrado', () => {
+  const sql = leer('js', 'modules', 'papelera', 'migration-BIT-81-papelera-transversal.sql');
+  for (const tabla of ['animales_tutores_historial', 'animales_ubicaciones_historial']) {
+    assert.ok(sql.includes(`'animales<-${tabla}.animal_id'`), `${tabla}: falta en la lista de FKs conocidas de la migración`);
+    assert.ok(sql.includes(`bit81_contar('${tabla}', 'animal_id', p_id)`), `${tabla}: no cuenta como bloqueo`);
+    for (const f of ['preflight-BIT-81-papelera.sql']) assert.ok(leer('js', 'modules', 'papelera', f).includes(`animales<-${tabla}.animal_id`), `${tabla}: falta en ${f}`);
+    assert.doesNotMatch(sql, new RegExp(`DELETE FROM public\\.${tabla}`), `${tabla}: la Papelera no borra historia`);
+  }
+  assert.equal(textoBloqueos({ historial_tutores: 1, historial_ubicaciones: 3 }),
+    '1 registro(s) de historial de tutores, 3 registro(s) de historial de ubicación o traslado');
+  assert.equal(tieneBloqueos({ historial_tutores: 1 }), true);
+});
+
+test('el DELETE directo se cierra, se conserva la baseline y el rollback no la reconstruye de memoria', () => {
+  const mig = leer('js', 'modules', 'papelera', 'migration-BIT-81-papelera-transversal.sql');
+  const rb = leer('js', 'modules', 'papelera', 'rollback-BIT-81-papelera-transversal.sql');
+  assert.match(mig, /REVOKE DELETE, TRUNCATE ON public\.%I FROM PUBLIC, anon, authenticated/);
+  assert.match(mig, /DROP POLICY %I ON public\.%I/);
+  for (const t of ['animales', 'lotes', 'visitas', 'observaciones_campo', 'novedades_establecimiento']) assert.ok(mig.includes(`'${t}'`), t);
+  assert.doesNotMatch(mig, /REVOKE[^;]*lotes_animales/i, 'la desvinculación Paciente↔Lote no se cierra');
+  assert.match(mig, /CREATE TABLE public\.bit81_baseline/);
+  assert.match(mig, /REVOKE ALL ON public\.bit81_baseline FROM PUBLIC, anon, authenticated/);
+  assert.match(rb, /falta public\.bit81_baseline/, 'el rollback debe negarse si falta la baseline');
+  assert.match(rb, /FROM public\.bit81_baseline b ORDER BY b\.orden/);
+  assert.match(rb, /DROP TABLE public\.bit81_baseline/);
+  // Storage: policy aditiva para la foto de un paciente en la Papelera.
+  assert.match(mig, /CREATE POLICY bit81_fotos_delete_restrictiva ON storage\.objects AS RESTRICTIVE FOR DELETE/);
+  assert.match(rb, /DROP POLICY IF EXISTS bit81_fotos_delete_restrictiva ON storage\.objects/);
+});
+
+test('el borrado definitivo de un paciente informa la foto: compartida, pendiente o retirada de verdad', () => {
+  const svc = leer('js', 'modules', 'papelera', 'services.js');
+  assert.match(svc, /foto_compartida/);
+  assert.match(svc, /retirados\.length === 0/, 'Storage puede responder sin error y sin retirar nada: debe contarse como pendiente');
+  assert.match(avisoFoto('compartida'), /otro paciente/);
 });
 
 test('quién ve "Enviar a la Papelera" por entidad y rol', () => {
@@ -64,6 +107,7 @@ test('textos de confirmación y aviso de foto', () => {
   assert.equal(avisoFoto('retirada'), '');
   assert.equal(avisoFoto('sin-foto'), '');
   assert.match(avisoFoto('pendiente'), /foto/);
+  assert.match(avisoFoto('compartida'), /conserv/);
 });
 
 // Contrato: cada RPC que invoca el frontend existe en el SQL versionado, con los mismos nombres de parámetro.

@@ -9,6 +9,8 @@ const ETIQUETAS_BLOQUEO = {
   pacientes: 'paciente(s) asignado(s)',
   membresias_historicas: 'asignación(es) histórica(s) de paciente',
   estado: 'registro(s) de estado del paciente (robo / fallecimiento)',
+  historial_tutores: 'registro(s) de historial de tutores',
+  historial_ubicaciones: 'registro(s) de historial de ubicación o traslado',
 };
 
 export function textoBloqueos(bloqueos) {
@@ -50,7 +52,9 @@ export function mensajeConfirmarEnvio(entidad) {
 }
 
 // Resultado del retiro de la foto al eliminar un Paciente definitivamente.
+// 'sin-foto' | 'compartida' (otro paciente usa el mismo archivo: no se toca) | 'retirada' | 'pendiente' (no se pudo retirar).
 export function avisoFoto(resultado) {
+  if (resultado === 'compartida') return ' Su foto la usa otro paciente: se conservó en el almacenamiento.';
   if (resultado === 'pendiente') return ' El registro se eliminó, pero no se pudo retirar su foto del almacenamiento: avisá a Soporte para limpiarla.';
   return '';
 }

@@ -1,5 +1,5 @@
 -- BIT-81 — Papelera transversal: Pacientes (Catastro), Lotes, Visitas y Observaciones + refuerzos de Novedades
--- ESTADO: PREPARADA PARA LABORATORIO. NO APLICADA EN PRODUCCIÓN. Requiere autorización expresa de liberación.
+-- ESTADO: PREPARADA PARA LABORATORIO (revisión BIT-81 — 03). NO APLICADA EN PRODUCCIÓN. Requiere autorización expresa de liberación.
 -- Ejecutar como postgres en el editor SQL, DESPUÉS de correr preflight-BIT-81-papelera.sql sin ningún STOP.
 -- Una sola transacción: si algo no coincide con lo esperado, aborta sin dejar cambios.
 --
@@ -18,7 +18,21 @@
 --  6. Invariante "ningún registro activo apunta a uno de la Papelera": enviar a la Papelera se bloquea si hay
 --     dependientes activos, y vincular o restaurar un dependiente contra un padre en la Papelera se rechaza.
 --     Por eso la policy restrictiva no deja en blanco nombres de documentos históricos.
--- No toca policies existentes, datos, ni Atenciones Clínicas (la anulación clínica de BIT-35 no se modifica).
+--  7. BIT-81 — 03: se CIERRA el DELETE directo (policies DELETE + privilegios DELETE/TRUNCATE de anon y authenticated) sobre
+--     animales, lotes, visitas, observaciones_campo y novedades_establecimiento. Solo las funciones SECURITY DEFINER de la
+--     Papelera pueden borrar esas filas, y solo ADMINISTRADOR desde la Papelera. lotes_animales conserva su DELETE: es la
+--     desvinculación legítima de un Paciente de un Lote (tabla de unión), no la eliminación de un registro.
+--  8. BIT-81 — 03: los historiales del Paciente (animales_tutores_historial, animales_ubicaciones_historial) bloquean tanto el
+--     envío a la Papelera como la eliminación definitiva, con motivo visible. No se borra ni se fusiona historia.
+--  9a. BIT-81 — 03 (hallazgo propio de las pruebas por API): las policies de Storage que protegen la foto ("no referenciado") consultan
+--     animales con el rol del usuario; la exclusión de eliminados las hace ver un paciente en la Papelera como "sin foto" y
+--     permitirían retirar su archivo. Se agrega una policy RESTRICTIVE de DELETE sobre storage.objects (mismo patrón que
+--     bit56_fotos_delete_restrictiva) que consulta, con una función SECURITY DEFINER, si ALGÚN paciente (activo o en la Papelera)
+--     referencia el archivo. Es aditiva: no modifica ninguna policy existente de Storage.
+--  9. BIT-81 — 03: el estado PREVIO exacto de lo que esta migración quita o reemplaza (policies DELETE, privilegios, definición y
+--     permisos de restore_novedad / hard_delete_novedad) se guarda dentro de la misma transacción en public.bit81_baseline;
+--     el rollback lo restaura sentencia por sentencia (baseline exacta, no una reconstrucción desde texto del repositorio).
+-- No toca policies de SELECT/INSERT/UPDATE existentes, datos, ni Atenciones Clínicas (la anulación clínica de BIT-35 no se modifica).
 --
 -- ─── DECISIONES ──────────────────────────────────────────────────────────
 -- * Enviar a la Papelera: Pacientes, Lotes y Visitas → ADMINISTRADOR y PROFESIONAL; Observaciones → además su
@@ -30,7 +44,9 @@
 -- * Los helpers bit81_* usan SQL dinámico SOLO con nombres de tabla constantes escritos en este archivo; no se
 --   exponen al cliente (EXECUTE revocado) ni reciben nombres de tabla del cliente.
 -- * No se elimina el archivo de foto del Paciente en Storage (SQL no puede hacerlo de forma segura): la función
---   devuelve foto_path para que la aplicación intente retirarlo.
+--   devuelve {foto_path, foto_compartida}. Si OTRO Paciente referencia la misma foto, foto_path es NULL y foto_compartida es true:
+--   la aplicación no intenta retirar nada. Si no, intenta retirarla y, si Storage no la retira, lo informa de forma explícita.
+-- * Service role (Edge / BIT-75-02) no es un rol de aplicación y no se modifica.
 
 BEGIN;
 
@@ -43,6 +59,7 @@ DECLARE
     'animales<-atenciones_clinicas.animal_id','animales<-lotes_animales.animal_id','animales<-novedades_animales.animal_id',
     'animales<-novedades_establecimiento.animal_id','animales<-observaciones_campo.animal_id',
     'animales<-paciente_estado.animal_id','animales<-paciente_estado_historial.animal_id',
+    'animales<-animales_tutores_historial.animal_id','animales<-animales_ubicaciones_historial.animal_id',
     'lotes<-atenciones_clinicas.lote_id','lotes<-lotes_animales.lote_id','lotes<-novedades_establecimiento.lote_id',
     'lotes<-observaciones_campo.lote_id','lotes<-visitas.lote_id',
     'visitas<-atenciones_clinicas.visita_id','visitas<-novedades_establecimiento.visita_id',
@@ -70,6 +87,26 @@ BEGIN
              AND table_name IN ('animales','lotes','visitas','observaciones_campo') AND column_name IN ('deleted_at','deleted_by')) THEN
     RAISE EXCEPTION 'BIT-81: ya existen deleted_at/deleted_by en alguna tabla destino. No reaplicar sin revisar.';
   END IF;
+  IF to_regclass('storage.objects') IS NULL THEN
+    RAISE EXCEPTION 'BIT-81: falta storage.objects (la protección de fotos no se puede instalar). Detenerse y reportar.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname='bit81_fotos_delete_restrictiva') THEN
+    RAISE EXCEPTION 'BIT-81: ya existe la policy bit81_fotos_delete_restrictiva en storage.objects. No reaplicar sin revisar.';
+  END IF;
+  IF to_regclass('public.bit81_baseline') IS NOT NULL THEN
+    RAISE EXCEPTION 'BIT-81: ya existe public.bit81_baseline (¿migración aplicada, total o parcialmente?). No reaplicar sin revisar.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND cmd='ALL'
+             AND tablename IN ('animales','lotes','visitas','observaciones_campo','novedades_establecimiento')) THEN
+    RAISE EXCEPTION 'BIT-81: hay una policy FOR ALL en una tabla de la Papelera; el cierre del DELETE exige revisarla. Detenerse y reportar.';
+  END IF;
+  -- Los historiales del Paciente (si existen) deben exponer animal_id: la regla de bloqueo depende de esa columna.
+  FOREACH v_t IN ARRAY ARRAY['animales_tutores_historial','animales_ubicaciones_historial'] LOOP
+    IF to_regclass('public.' || v_t) IS NOT NULL AND NOT EXISTS (
+         SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=v_t AND column_name='animal_id') THEN
+      RAISE EXCEPTION 'BIT-81: public.% existe pero no tiene animal_id. Detenerse y reportar.', v_t;
+    END IF;
+  END LOOP;
   -- Toda FK que apunte a una tabla destino debe estar contemplada: una dependencia desconocida no se ignora.
   FOR v_ref IN
     SELECT c.confrelid::regclass::text || '<-' || c.conrelid::regclass::text || '.' || a.attname
@@ -84,6 +121,69 @@ BEGIN
   END LOOP;
 END
 $pre$;
+
+-- ── 0b. BASELINE: estado previo exacto de lo que esta migración quita o reemplaza ─────────────────────────
+-- Se guarda ANTES de cualquier cambio, en la misma transacción. Sin acceso para roles de aplicación (RLS sin policies + REVOKE).
+-- El rollback lo ejecuta en orden. Conservar esta tabla hasta que Dirección autorice el cierre de BIT-81.
+CREATE TABLE public.bit81_baseline (
+  orden integer PRIMARY KEY, tipo text NOT NULL, objeto text NOT NULL, sentencia text NOT NULL);
+ALTER TABLE public.bit81_baseline ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.bit81_baseline FROM PUBLIC, anon, authenticated;
+COMMENT ON TABLE public.bit81_baseline IS 'BIT-81: estado previo (policies DELETE, privilegios y funciones de Novedades) para el rollback exacto. No es de aplicación.';
+
+DO $snap$
+DECLARE
+  r record; g record; v_n integer := 0; v_firma text;
+  v_tablas text[] := ARRAY['animales','lotes','visitas','observaciones_campo','novedades_establecimiento'];
+BEGIN
+  -- Policies DELETE que se van a quitar.
+  FOR r IN SELECT p.tablename, p.policyname, p.permissive, p.roles, p.qual, p.with_check
+             FROM pg_policies p WHERE p.schemaname = 'public' AND p.cmd = 'DELETE' AND p.tablename = ANY (v_tablas)
+            ORDER BY p.tablename, p.policyname LOOP
+    v_n := v_n + 1;
+    INSERT INTO public.bit81_baseline VALUES (v_n, 'policy', r.tablename || '.' || r.policyname,
+      format('CREATE POLICY %I ON public.%I AS %s FOR DELETE TO %s%s%s', r.policyname, r.tablename, r.permissive,
+        (SELECT string_agg(CASE WHEN x = 'public' THEN 'PUBLIC' ELSE quote_ident(x) END, ', ') FROM unnest(r.roles) AS x),
+        CASE WHEN r.qual IS NOT NULL THEN ' USING (' || r.qual || ')' ELSE '' END,
+        CASE WHEN r.with_check IS NOT NULL THEN ' WITH CHECK (' || r.with_check || ')' ELSE '' END));
+  END LOOP;
+  -- Privilegios DELETE / TRUNCATE explícitos (ACL real de cada tabla) que se van a revocar.
+  FOR r IN SELECT c.relname AS tabla, a.privilege_type AS priv, a.is_grantable AS gr,
+                  CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END AS quien
+             FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+            WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY (v_tablas)
+              AND a.privilege_type IN ('DELETE', 'TRUNCATE')
+              AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) IN ('anon', 'authenticated'))
+            ORDER BY c.relname, a.privilege_type, 4 LOOP
+    v_n := v_n + 1;
+    INSERT INTO public.bit81_baseline VALUES (v_n, 'grant', r.tabla || ':' || r.priv || ':' || r.quien,
+      format('GRANT %s ON public.%I TO %s%s', r.priv, r.tabla, r.quien, CASE WHEN r.gr THEN ' WITH GRANT OPTION' ELSE '' END));
+  END LOOP;
+  -- Definición y permisos de EXECUTE de las dos funciones de Novedades que se reemplazan.
+  FOR r IN SELECT p.oid, p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS firma
+             FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('restore_novedad', 'hard_delete_novedad')
+            ORDER BY 2 LOOP
+    v_n := v_n + 1;
+    INSERT INTO public.bit81_baseline VALUES (v_n, 'funcion', r.firma, pg_get_functiondef(r.oid));
+    v_n := v_n + 1;
+    INSERT INTO public.bit81_baseline VALUES (v_n, 'funcion_acl', r.firma,
+      format('REVOKE ALL ON FUNCTION public.%s FROM PUBLIC, anon, authenticated', r.firma));
+    FOR g IN SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END AS quien, a.is_grantable AS gr
+               FROM pg_proc p2 CROSS JOIN LATERAL aclexplode(coalesce(p2.proacl, acldefault('f', p2.proowner))) a
+              WHERE p2.oid = r.oid AND a.privilege_type = 'EXECUTE'
+                AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) IN ('anon', 'authenticated'))
+              ORDER BY 1 LOOP
+      v_n := v_n + 1;
+      INSERT INTO public.bit81_baseline VALUES (v_n, 'funcion_acl', r.firma || ':' || g.quien,
+        format('GRANT EXECUTE ON FUNCTION public.%s TO %s%s', r.firma, g.quien, CASE WHEN g.gr THEN ' WITH GRANT OPTION' ELSE '' END));
+    END LOOP;
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM public.bit81_baseline WHERE tipo = 'funcion' AND objeto LIKE 'restore_novedad%')
+     OR NOT EXISTS (SELECT 1 FROM public.bit81_baseline WHERE tipo = 'funcion' AND objeto LIKE 'hard_delete_novedad%') THEN
+    RAISE EXCEPTION 'BIT-81: no se pudo guardar la baseline de las funciones de Novedades. Detenerse y reportar.';
+  END IF;
+END
+$snap$;
 
 -- ── 1. COLUMNAS ───────────────────────────────────────────────────────────
 ALTER TABLE public.animales            ADD COLUMN deleted_at timestamptz, ADD COLUMN deleted_by uuid REFERENCES auth.users(id);
@@ -131,7 +231,9 @@ RETURNS text LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $f$
       WHEN 'atenciones' THEN 'atención(es) clínica(s)' WHEN 'novedades' THEN 'novedad(es)'
       WHEN 'observaciones' THEN 'observación(es)' WHEN 'visitas' THEN 'visita(s)'
       WHEN 'pacientes' THEN 'paciente(s) asignado(s)' WHEN 'membresias_historicas' THEN 'asignación(es) histórica(s) de paciente'
-      WHEN 'estado' THEN 'registro(s) de estado del paciente (robo / fallecimiento)' ELSE v.key END, ', ')
+      WHEN 'estado' THEN 'registro(s) de estado del paciente (robo / fallecimiento)'
+      WHEN 'historial_tutores' THEN 'registro(s) de historial de tutores'
+      WHEN 'historial_ubicaciones' THEN 'registro(s) de historial de ubicación o traslado' ELSE v.key END, ', ')
   FROM jsonb_each_text(coalesce(p, '{}'::jsonb)) AS v
 $f$;
 
@@ -146,7 +248,10 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog,
                                 AND (p_definitivo OR n.deleted_at IS NULL)), 0),
     'observaciones', NULLIF(public.bit81_contar('observaciones_campo', 'animal_id', p_id, NOT p_definitivo), 0),
     'estado',        NULLIF(public.bit81_contar('paciente_estado_historial', 'animal_id', p_id)
-                          + public.bit81_contar('paciente_estado', 'animal_id', p_id), 0)))
+                          + public.bit81_contar('paciente_estado', 'animal_id', p_id), 0),
+    -- Historiales del Paciente (BIT-81 — 03): historia que no se borra ni se fusiona. Bloquean envío y eliminación definitiva.
+    'historial_tutores',      NULLIF(public.bit81_contar('animales_tutores_historial', 'animal_id', p_id), 0),
+    'historial_ubicaciones',  NULLIF(public.bit81_contar('animales_ubicaciones_historial', 'animal_id', p_id), 0)))
 $f$;
 
 CREATE OR REPLACE FUNCTION public.bit81_bloqueos_lote(p_id uuid, p_definitivo boolean)
@@ -251,6 +356,42 @@ CREATE POLICY bit81_excluir_eliminados ON public.lotes               AS RESTRICT
 CREATE POLICY bit81_excluir_eliminados ON public.visitas             AS RESTRICTIVE FOR SELECT TO authenticated USING (deleted_at IS NULL);
 CREATE POLICY bit81_excluir_eliminados ON public.observaciones_campo AS RESTRICTIVE FOR SELECT TO authenticated USING (deleted_at IS NULL);
 
+-- ── 4b. CIERRE DEL DELETE DIRECTO (BIT-81 — 03) ───────────────────────────
+-- Antes: lotes_delete / visitas_delete (ADMINISTRADOR o PROFESIONAL) y observaciones_campo_delete (is_admin()) permitían borrar
+-- de forma definitiva por la API sin pasar por la Papelera; animales y novedades_establecimiento conservaban el privilegio.
+-- Ahora ningún rol de aplicación (anon, authenticated, ni ADMINISTRADOR) borra esas filas: solo las funciones SECURITY DEFINER
+-- de la Papelera (ejecutan como su dueño). lotes_animales NO se toca (desvinculación legítima Paciente ↔ Lote).
+DO $cierre$
+DECLARE r record; v_t text;
+BEGIN
+  FOR r IN SELECT p.tablename, p.policyname FROM pg_policies p
+            WHERE p.schemaname = 'public' AND p.cmd = 'DELETE'
+              AND p.tablename IN ('animales','lotes','visitas','observaciones_campo','novedades_establecimiento') LOOP
+    EXECUTE format('DROP POLICY %I ON public.%I', r.policyname, r.tablename);
+  END LOOP;
+  FOREACH v_t IN ARRAY ARRAY['animales','lotes','visitas','observaciones_campo','novedades_establecimiento'] LOOP
+    EXECUTE format('REVOKE DELETE, TRUNCATE ON public.%I FROM PUBLIC, anon, authenticated', v_t);
+  END LOOP;
+END
+$cierre$;
+
+-- ── 4c. STORAGE: la foto de un paciente en la Papelera sigue protegida (BIT-81 — 03) ───────────────────
+-- true si algún paciente (activo o en la Papelera) referencia la ruta, o si quien pregunta no tiene acceso al establecimiento de la
+-- carpeta (ante la duda, "referenciada": se deniega el retiro). Se evalúa con los derechos del dueño, sin RLS.
+CREATE OR REPLACE FUNCTION public.bit81_foto_referenciada(p_name text)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+BEGIN
+  IF p_name IS NULL OR NOT public.tiene_acceso_establecimiento((split_part(p_name, '/', 1))::uuid) THEN RETURN true; END IF;
+  RETURN EXISTS (SELECT 1 FROM public.animales a WHERE a.foto_path = p_name);
+EXCEPTION WHEN invalid_text_representation THEN
+  RETURN true;
+END $f$;
+REVOKE ALL ON FUNCTION public.bit81_foto_referenciada(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.bit81_foto_referenciada(text) TO authenticated;
+
+CREATE POLICY bit81_fotos_delete_restrictiva ON storage.objects AS RESTRICTIVE FOR DELETE TO authenticated
+  USING (bucket_id <> 'paciente-fotos' OR NOT public.bit81_foto_referenciada(name));
+
 -- ── 5. PACIENTES (animales / Catastro) ────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.soft_delete_animal(p_animal_id uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
@@ -282,9 +423,11 @@ BEGIN
   UPDATE public.animales SET deleted_at = NULL, deleted_by = NULL WHERE id = p_animal_id;
 END $f$;
 
+-- Devuelve {foto_path, foto_compartida}. foto_path NULL si no tenía foto o si OTRO paciente (activo o en la Papelera)
+-- referencia la misma foto: nunca se ofrece retirar un archivo compartido.
 CREATE OR REPLACE FUNCTION public.hard_delete_animal(p_animal_id uuid, p_confirmar_membresias boolean DEFAULT false)
-RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
-DECLARE v_est uuid; v_del timestamptz; v_foto text; v_bloq jsonb; v_membresias integer;
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+DECLARE v_est uuid; v_del timestamptz; v_foto text; v_bloq jsonb; v_membresias integer; v_comp boolean := false;
 BEGIN
   PERFORM public.bit81_exigir_rol(ARRAY['ADMINISTRADOR']);
   SELECT a.establecimiento_actual_id, a.deleted_at, a.foto_path INTO v_est, v_del, v_foto FROM public.animales a WHERE a.id = p_animal_id FOR UPDATE;
@@ -300,9 +443,12 @@ BEGIN
   IF v_membresias > 0 AND NOT COALESCE(p_confirmar_membresias, false) THEN
     RAISE EXCEPTION 'El paciente tiene % asignación(es) a lotes que se eliminarán con él. Confirmá explícitamente para continuar.', v_membresias USING ERRCODE = '22023';
   END IF;
+  IF v_foto IS NOT NULL THEN
+    v_comp := EXISTS (SELECT 1 FROM public.animales o WHERE o.foto_path = v_foto AND o.id <> p_animal_id);
+  END IF;
   DELETE FROM public.lotes_animales WHERE animal_id = p_animal_id;
   DELETE FROM public.animales WHERE id = p_animal_id AND deleted_at IS NOT NULL;
-  RETURN v_foto;
+  RETURN jsonb_build_object('foto_path', CASE WHEN v_comp THEN NULL ELSE v_foto END, 'foto_compartida', v_comp);
 END $f$;
 
 CREATE OR REPLACE FUNCTION public.listar_animales_papelera(p_establecimiento_id uuid)

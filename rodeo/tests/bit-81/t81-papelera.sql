@@ -57,6 +57,9 @@ INSERT INTO public.lotes (id, establecimiento_id, nombre) VALUES
   ('81000000-0000-4000-8000-0000000000a1', :A, 'T81 Lote vacio'),
   ('81000000-0000-4000-8000-0000000000a2', :A, 'T81 Lote con paciente'),
   ('81000000-0000-4000-8000-0000000000a3', :A, 'T81 Lote historico');
+-- BIT-70 mantiene un índice ÚNICO sobre animales.foto_path: dos pacientes no pueden compartir foto. La protección de foto compartida
+-- de hard_delete_animal es defensa en profundidad; para probarla se suspende ese índice SOLO dentro de esta transacción descartable.
+DROP INDEX IF EXISTS public.bit70_animales_foto_path_unica;
 INSERT INTO public.animales (id, establecimiento_actual_id, nombre, especie, foto_path) VALUES
   ('81000000-0000-4000-8000-0000000000b1', :A, 'T81 duplicado simple', 'equino', 'x/foto-b1.jpg'),
   ('81000000-0000-4000-8000-0000000000b2', :A, 'T81 con atencion', 'equino', NULL),
@@ -64,7 +67,14 @@ INSERT INTO public.animales (id, establecimiento_actual_id, nombre, especie, fot
   ('81000000-0000-4000-8000-0000000000b4', :A, 'T81 con observacion', 'equino', NULL),
   ('81000000-0000-4000-8000-0000000000b5', :A, 'T81 en lote', 'equino', NULL),
   ('81000000-0000-4000-8000-0000000000b6', :A, 'T81 otro duplicado', 'equino', NULL),
-  ('81000000-0000-4000-8000-0000000000b7', :B, 'T81 de Beta', 'equino', NULL);
+  ('81000000-0000-4000-8000-0000000000b7', :B, 'T81 de Beta', 'equino', NULL),
+  ('81000000-0000-4000-8000-0000000000b8', :A, 'T81 foto compartida 1', 'equino', 'x/compartida.jpg'),
+  ('81000000-0000-4000-8000-0000000000b9', :A, 'T81 foto compartida 2', 'equino', 'x/compartida.jpg'),
+  ('81000000-0000-4000-8000-0000000000ba', :A, 'T81 con historial de tutores', 'equino', NULL),
+  ('81000000-0000-4000-8000-0000000000bb', :A, 'T81 con historial de ubicaciones', 'equino', NULL),
+  ('81000000-0000-4000-8000-0000000000bc', :A, 'T81 historial ya en papelera', 'equino', NULL);
+INSERT INTO public.animales_tutores_historial (animal_id) VALUES ('81000000-0000-4000-8000-0000000000ba');
+INSERT INTO public.animales_ubicaciones_historial (animal_id) VALUES ('81000000-0000-4000-8000-0000000000bb');
 INSERT INTO public.atenciones_clinicas (id, establecimiento_id, animal_id, profesional_responsable_id, es_preliminar, estado)
   VALUES ('81000000-0000-4000-8000-0000000000c1', :A, '81000000-0000-4000-8000-0000000000b2', pg_temp.u('prof'), false, 'abierta');
 INSERT INTO public.lotes_animales (id, animal_id, lote_id) VALUES (gen_random_uuid(), '81000000-0000-4000-8000-0000000000b5', '81000000-0000-4000-8000-0000000000a2');
@@ -75,10 +85,17 @@ INSERT INTO public.visitas (id, establecimiento_id, fecha, tipo, estado) VALUES
   ('81000000-0000-4000-8000-0000000000d3', :A, '2026-12-12', 'sanitaria', 'programada');
 INSERT INTO public.atenciones_clinicas (id, establecimiento_id, animal_id, visita_id, profesional_responsable_id, es_preliminar, estado)
   VALUES ('81000000-0000-4000-8000-0000000000c2', :A, '81000000-0000-4000-8000-0000000000b2', '81000000-0000-4000-8000-0000000000d3', pg_temp.u('prof'), false, 'abierta');
-INSERT INTO public.observaciones_campo (id, establecimiento_id, visita_id, animal_id, descripcion, created_by) VALUES
-  ('81000000-0000-4000-8000-0000000000e1', :A, '81000000-0000-4000-8000-0000000000d2', NULL, 'T81 obs en visita', pg_temp.u('prof')),
-  ('81000000-0000-4000-8000-0000000000e2', :A, NULL, '81000000-0000-4000-8000-0000000000b4', 'T81 obs del operador', pg_temp.u('op')),
-  ('81000000-0000-4000-8000-0000000000e3', :A, NULL, NULL, 'T81 obs del profesional', pg_temp.u('prof'));
+-- BIT-63: created_by lo fija un trigger con auth.uid(); cada observación se carga con la identidad de su autor.
+SELECT set_config('request.jwt.claim.sub', pg_temp.u('prof')::text, true);
+INSERT INTO public.observaciones_campo (id, establecimiento_id, visita_id, animal_id, descripcion) VALUES
+  ('81000000-0000-4000-8000-0000000000e1', :A, '81000000-0000-4000-8000-0000000000d2', NULL, 'T81 obs en visita');
+SELECT set_config('request.jwt.claim.sub', pg_temp.u('op')::text, true);
+INSERT INTO public.observaciones_campo (id, establecimiento_id, visita_id, animal_id, descripcion) VALUES
+  ('81000000-0000-4000-8000-0000000000e2', :A, NULL, '81000000-0000-4000-8000-0000000000b4', 'T81 obs del operador');
+SELECT set_config('request.jwt.claim.sub', pg_temp.u('prof')::text, true);
+INSERT INTO public.observaciones_campo (id, establecimiento_id, visita_id, animal_id, descripcion) VALUES
+  ('81000000-0000-4000-8000-0000000000e3', :A, NULL, NULL, 'T81 obs del profesional');
+SELECT set_config('request.jwt.claim.sub', pg_temp.u('admin')::text, true);
 INSERT INTO public.novedades_establecimiento (id, establecimiento_id, fecha, tipo, descripcion, created_by) VALUES
   ('81000000-0000-4000-8000-0000000000f1', :A, '2026-12-15', 'otro', 'T81 novedad simple', pg_temp.u('prof')),
   ('81000000-0000-4000-8000-0000000000f2', :A, '2026-12-15', 'otro', 'T81 novedad con paciente', pg_temp.u('prof')),
@@ -105,9 +122,17 @@ INSERT INTO public.paciente_estado_historial (animal_id, establecimiento_id, ver
 \set P5 '''81000000-0000-4000-8000-0000000000b5'''
 \set P6 '''81000000-0000-4000-8000-0000000000b6'''
 \set P7 '''81000000-0000-4000-8000-0000000000b7'''
+\set P8 '''81000000-0000-4000-8000-0000000000b8'''
+\set P9 '''81000000-0000-4000-8000-0000000000b9'''
+\set PHT '''81000000-0000-4000-8000-0000000000ba'''
+\set PHU '''81000000-0000-4000-8000-0000000000bb'''
+\set PHP '''81000000-0000-4000-8000-0000000000bc'''
 \set L1 '''81000000-0000-4000-8000-0000000000a1'''
 \set L2 '''81000000-0000-4000-8000-0000000000a2'''
 \set L3 '''81000000-0000-4000-8000-0000000000a3'''
+\set L4 '''81000000-0000-4000-8000-0000000000a4'''
+\set L5 '''81000000-0000-4000-8000-0000000000a5'''
+\set PDV '''81000000-0000-4000-8000-0000000000bd'''
 \set V1 '''81000000-0000-4000-8000-0000000000d1'''
 \set V2 '''81000000-0000-4000-8000-0000000000d2'''
 \set V3 '''81000000-0000-4000-8000-0000000000d3'''
@@ -179,7 +204,7 @@ SELECT pg_temp.t('P25 eliminar definitivamente uno activo', pg_temp.run(pg_temp.
 SELECT pg_temp.t('P26 admin restaura', pg_temp.run(pg_temp.u('admin'), format('SELECT public.restore_animal(%L)', :P1)), 'OK:1');
 SELECT pg_temp.t('P27 vuelve a verse y a contarse', pg_temp.q(pg_temp.u('prof'), format('SELECT nombre FROM public.animales WHERE id = %L', :P1)), 'T81 duplicado simple');
 SELECT pg_temp.t('P28 restaurar uno que no está en la Papelera', pg_temp.run(pg_temp.u('admin'), format('SELECT public.restore_animal(%L)', :P1)), '~ERR:22023');
-SELECT pg_temp.t('P29 duplicado sin dependencias: admin envía y elimina; devuelve la foto', pg_temp.run(pg_temp.u('admin'), format('SELECT public.soft_delete_animal(%L)', :P1)) || '/' || pg_temp.q(pg_temp.u('admin'), format('SELECT public.hard_delete_animal(%L)', :P1)), 'OK:1/x/foto-b1.jpg');
+SELECT pg_temp.t('P29 duplicado sin dependencias: admin envía y elimina; devuelve la foto', pg_temp.run(pg_temp.u('admin'), format('SELECT public.soft_delete_animal(%L)', :P1)) || '/' || pg_temp.q(pg_temp.u('admin'), format('SELECT public.hard_delete_animal(%L)', :P1)), '~OK:1/.*"foto_path": "x/foto-b1.jpg".*"foto_compartida": false');
 SELECT pg_temp.t('P30 la fila ya no existe', (SELECT count(*)::text FROM public.animales WHERE id = :P1), '0');
 SELECT pg_temp.t('P30b lote con pacientes asignados no se envía', pg_temp.run(pg_temp.u('prof'), format('SELECT public.soft_delete_lote(%L)', :L2)), '~ERR:22023:.*paciente');
 -- Paciente en lote: la membresía abierta no bloquea el envío; sí exige confirmación al eliminar.
@@ -233,6 +258,58 @@ SELECT pg_temp.t('O10 la observación no se restaura con su paciente en la Papel
 SELECT pg_temp.t('O11 admin restaura la otra', pg_temp.run(pg_temp.u('admin'), format('SELECT public.restore_observacion(%L)', :O3)), 'OK:1');
 SELECT pg_temp.t('O12 admin elimina definitivamente la de la Papelera', pg_temp.run(pg_temp.u('admin'), format('SELECT public.hard_delete_observacion(%L)', :O2)), 'OK:1');
 SELECT pg_temp.t('O13 eliminar definitivamente una activa', pg_temp.run(pg_temp.u('admin'), format('SELECT public.hard_delete_observacion(%L)', :O3)), '~ERR:22023');
+
+-- ══ BIT-81 — 03 · HISTORIALES DEL PACIENTE ══════════════════════════════
+SELECT pg_temp.t('HI01 el historial de tutores impide enviar al paciente a la Papelera', pg_temp.run(pg_temp.u('admin'), format('SELECT public.soft_delete_animal(%L)', :PHT)), '~ERR:22023:.*historial de tutores');
+SELECT pg_temp.t('HI02 el historial de ubicaciones también', pg_temp.run(pg_temp.u('prof'), format('SELECT public.soft_delete_animal(%L)', :PHU)), '~ERR:22023:.*historial de ubicación o traslado');
+SELECT set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true);
+-- Un paciente que YA estaba en la Papelera y luego recibe historial (carga posterior): la eliminación definitiva se bloquea con motivo.
+UPDATE public.animales SET deleted_at = now(), deleted_by = pg_temp.u('admin') WHERE id = :PHP;
+INSERT INTO public.animales_tutores_historial (animal_id) VALUES (:PHP);
+INSERT INTO public.animales_ubicaciones_historial (animal_id) VALUES (:PHP);
+SELECT pg_temp.t('HI03 la eliminación definitiva se bloquea con ambos motivos', pg_temp.run(pg_temp.u('admin'), format('SELECT public.hard_delete_animal(%L)', :PHP)), '~ERR:22023:.*historial de tutores.*historial de ubicación o traslado');
+SELECT pg_temp.t('HI04 la Papelera muestra los bloqueos para la interfaz', pg_temp.q(pg_temp.u('admin'), format('SELECT bloqueos::text FROM public.listar_animales_papelera(%L) WHERE id = %L', :A, :PHP)), '~historial_tutores.*historial_ubicaciones|historial_ubicaciones.*historial_tutores');
+SELECT pg_temp.t('HI05 la historia no se borró ni se fusionó', (SELECT (SELECT count(*) FROM public.animales_tutores_historial WHERE animal_id IN (:PHT, :PHP))::text || '/' || (SELECT count(*) FROM public.animales_ubicaciones_historial WHERE animal_id IN (:PHU, :PHP))::text), '2/2');
+SELECT pg_temp.t('HI06 restaurar al paciente con historial sí se puede (no se pierde nada)', pg_temp.run(pg_temp.u('admin'), format('SELECT public.restore_animal(%L)', :PHP)), 'OK:1');
+
+-- ══ BIT-81 — 03 · FOTO COMPARTIDA ═══════════════════════════════════════
+SELECT pg_temp.t('FO01 envía el paciente con foto compartida', pg_temp.run(pg_temp.u('admin'), format('SELECT public.soft_delete_animal(%L)', :P8)), 'OK:1');
+SELECT pg_temp.t('FO02 al eliminarlo no se ofrece retirar la foto: otro paciente la usa', pg_temp.q(pg_temp.u('admin'), format('SELECT public.hard_delete_animal(%L)', :P8)), '~"foto_path": null.*"foto_compartida": true');
+SELECT pg_temp.t('FO03 el otro paciente conserva su foto', (SELECT foto_path FROM public.animales WHERE id = :P9), 'x/compartida.jpg');
+SELECT pg_temp.t('FO04 sin compartir, la foto se ofrece para retirarla', pg_temp.run(pg_temp.u('admin'), format('SELECT public.soft_delete_animal(%L)', :P9)) || '/' || pg_temp.run(pg_temp.u('admin'), format('SELECT public.hard_delete_animal(%L)', :P9)), '~OK:1/OK:1');
+
+-- ══ BIT-81 — 03 · DELETE DIRECTO CERRADO PARA TODOS LOS ROLES DE APLICACIÓN ═══
+SELECT set_config('request.jwt.claim.sub', pg_temp.u('admin')::text, true);
+INSERT INTO public.lotes (id, establecimiento_id, nombre) VALUES
+  ('81000000-0000-4000-8000-0000000000a4', :A, 'T81 lote para borrado directo'),
+  ('81000000-0000-4000-8000-0000000000a5', :A, 'T81 lote para desvincular');
+INSERT INTO public.animales (id, establecimiento_actual_id, nombre, especie) VALUES ('81000000-0000-4000-8000-0000000000bd', :A, 'T81 desvinculable', 'equino');
+INSERT INTO public.lotes_animales (id, animal_id, lote_id) VALUES (gen_random_uuid(), '81000000-0000-4000-8000-0000000000bd', '81000000-0000-4000-8000-0000000000a5');
+SELECT set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true);
+SELECT pg_temp.t(format('DEL %s como %s: sin privilegio', x.tabla, x.rol),
+       pg_temp.run(CASE WHEN x.rol = 'anon' THEN NULL ELSE pg_temp.u(x.rol) END, format('DELETE FROM public.%I WHERE id = gen_random_uuid()', x.tabla),
+                   CASE WHEN x.rol = 'anon' THEN 'anon' ELSE 'authenticated' END), '~ERR:42501')
+  FROM (VALUES ('lotes'), ('visitas'), ('observaciones_campo'), ('animales'), ('novedades_establecimiento')) AS t(tabla)
+  CROSS JOIN (VALUES ('admin'), ('prof'), ('op'), ('profB'), ('anon')) AS r(rol) CROSS JOIN LATERAL (SELECT t.tabla, r.rol) AS x;
+SELECT pg_temp.t(format('TRUNC %s: authenticated y anon sin privilegio', tabla),
+       (has_table_privilege('authenticated', 'public.' || tabla, 'TRUNCATE') OR has_table_privilege('anon', 'public.' || tabla, 'TRUNCATE'))::text, 'false')
+  FROM unnest(ARRAY['lotes','visitas','observaciones_campo','animales','novedades_establecimiento']) AS tabla;
+SELECT pg_temp.t('DEL ninguna policy DELETE queda sobre las 5 tablas', (SELECT count(*)::text FROM pg_policies WHERE schemaname = 'public' AND cmd IN ('DELETE', 'ALL')
+        AND tablename IN ('lotes','visitas','observaciones_campo','animales','novedades_establecimiento')), '0');
+-- Una fila real tampoco se puede borrar por la API: se cuenta antes y después.
+SELECT pg_temp.t('DEL01 profesional intenta borrar un lote real', pg_temp.run(pg_temp.u('prof'), format('DELETE FROM public.lotes WHERE id = %L', :L4)), '~ERR:42501');
+SELECT pg_temp.t('DEL02 administrador intenta borrar una observación real', pg_temp.run(pg_temp.u('admin'), format('DELETE FROM public.observaciones_campo WHERE id = %L', :O1)), '~ERR:42501');
+SELECT pg_temp.t('DEL03 los registros siguen ahí', (SELECT (SELECT count(*) FROM public.lotes WHERE id = :L4)::text || '/' || (SELECT count(*) FROM public.observaciones_campo WHERE id = :O1)::text), '1/1');
+-- Desvinculación legítima (tabla de unión) y escritura de deleted_* siguen como estaban.
+SELECT pg_temp.t('LA01 la desvinculación Paciente↔Lote sigue permitida a admin/profesional (no es eliminar un registro)',
+       pg_temp.run(pg_temp.u('prof'), format('DELETE FROM public.lotes_animales WHERE animal_id = %L', :PDV)), 'OK:1');
+SELECT pg_temp.t('LA02 el operador de campo no desvincula', pg_temp.run(pg_temp.u('op'), format('DELETE FROM public.lotes_animales WHERE animal_id = %L', :PDV)), '~OK:0|ERR:42501');
+SELECT pg_temp.t('LA03 ni siquiera un perfil de otro establecimiento', pg_temp.run(pg_temp.u('profB'), format('DELETE FROM public.lotes_animales WHERE animal_id = %L', :PDV)), '~OK:0|ERR:42501');
+SELECT pg_temp.t('LA04 el paciente desvinculado sigue existiendo', (SELECT count(*)::text FROM public.animales WHERE id = :PDV), '1');
+SELECT pg_temp.t('BL01 las funciones de la Papelera siguen pudiendo borrar (SECURITY DEFINER)',
+       pg_temp.run(pg_temp.u('admin'), format('SELECT public.soft_delete_lote(%L)', :L4)) || '/' || pg_temp.run(pg_temp.u('admin'), format('SELECT public.hard_delete_lote(%L)', :L4)), 'OK:1/OK:1');
+SELECT pg_temp.t('BL02 la baseline para el rollback está guardada y no es legible por la aplicación',
+       (SELECT count(*)::text FROM public.bit81_baseline) || '/' || pg_temp.run(pg_temp.u('admin'), 'SELECT * FROM public.bit81_baseline'), '~^[1-9][0-9]*/ERR:42501');
 
 -- ══ PERFIL DESACTIVADO ══════════════════════════════════════════════════
 SELECT set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true);

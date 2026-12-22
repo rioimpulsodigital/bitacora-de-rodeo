@@ -82,10 +82,18 @@ async function signOut() {
   await ev(`(async()=>{const {supabase}=await import('/js/core/supabase-client.js');await supabase.auth.signOut();return true})()`);
 }
 async function ir(hash, esperado) {
-  await ev(`location.hash=${JSON.stringify(hash)};true`);
-  await waitFor(`document.getElementById('rodeo-content').innerText.includes(${JSON.stringify(esperado)})`, 20000);
-  await alfaActivo();
-  await waitFor(`document.getElementById('rodeo-content').innerText.includes(${JSON.stringify(esperado)})`, 20000);
+  // Tras una acción, la pantalla anterior puede terminar de re-montarse (aviso + recarga del listado) y pisar la ruta nueva:
+  // se espera a que se asiente y, si el contenido esperado no aparece, se vuelve a disparar la ruta desde otra y se reintenta.
+  await sleep(400);
+  for (let intento = 0; intento < 4; intento++) {
+    if (intento > 0) { await ev("location.hash='#dashboard';true"); await sleep(600); }
+    await ev(`location.hash=${JSON.stringify(hash)};true`);
+    if (!(await existe(`document.getElementById('rodeo-content').innerText.includes(${JSON.stringify(esperado)})`))) continue;
+    await alfaActivo();
+    await sleep(300);
+    if (await existe(`document.getElementById('rodeo-content').innerText.includes(${JSON.stringify(esperado)})`)) return;
+  }
+  throw Error(`no se llegó a ${hash} con "${esperado}"`);
 }
 // Pulsa un botón dentro de la fila que contiene `texto`. En móvil usa el ratón real sobre el centro del botón.
 async function pulsarEnFila(texto, selector, { real = false, sin = 'T81E novedad en papelera' } = {}) {
@@ -196,6 +204,8 @@ try {
   check('P · fuera de la Papelera sigue consultable solo por el servidor: el cliente no lo lee', await ev(`(async()=>{const {supabase}=await import('/js/core/supabase-client.js');const r=await supabase.from('animales').select('id').eq('nombre','T81E caballo duplicado');return !r.error && r.data.length===0})()`));
   await pulsarEnFila('T81E paciente con atencion', SEND);
   check('P · un paciente con atención clínica no se envía y se explica por qué', await errorVisible('atención') && await hayFila('T81E paciente con atencion'));
+  await pulsarEnFila('T81E paciente con historial', SEND);
+  check('P · un paciente con historial de ubicación no se envía y se explica por qué (BIT-81-03)', await errorVisible('historial de ubicación') && await hayFila('T81E paciente con historial'));
   await ir('#papelera', 'T81E caballo duplicado');
   check('P · la Papelera lista el duplicado y el bloqueado muestra su motivo', await hayFila('T81E caballo duplicado')
     && await ev("[...document.querySelectorAll('#rodeo-content tr')].some(t=>t.innerText.includes('T81E paciente bloqueado') && /No se puede eliminar: tiene 1 novedad/.test(t.innerText) && t.querySelector('.rodeo-btn-danger')?.disabled)"));
@@ -235,6 +245,29 @@ try {
   await pulsarEnFila('T81E obs del profesional', '.papelera-eliminar');
   check('O · eliminarla definitivamente', await aviso('Observación eliminada definitivamente')
     && db("SELECT count(*) FROM observaciones_campo WHERE descripcion='T81E obs del profesional'") === '0');
+
+  // Foto que Storage no tiene: el retiro queda "pendiente" y se informa de forma explícita (BIT-81-03).
+  await ir('#animales', 'T81E paciente con foto');
+  await pulsarEnFila('T81E paciente con foto', SEND);
+  check('P · un paciente con foto se envía', await aviso('Paciente enviado a la Papelera'));
+  await ir('#papelera', 'T81E paciente con foto');
+  await pulsarEnFila('T81E paciente con foto', '.papelera-eliminar');
+  check('P · eliminado, si Storage no retira la foto se avisa de forma explícita (no se da por retirada)',
+    await aviso('no se pudo retirar su foto') && db("SELECT count(*) FROM animales WHERE nombre='T81E paciente con foto'") === '0');
+
+  // Jornadas (BIT-49) con el Lab ya en paridad: enviar, restaurar y eliminar definitivamente desde la interfaz.
+  await ir('#jornadas/historial', '2031-04-04');
+  check('J · la jornada ofrece "Enviar a la Papelera" al administrador', await hayFilaConBoton('2031-04-04', '.rodeo-jornada-papelera'));
+  await pulsarEnFila('2031-04-04', '.rodeo-jornada-papelera');
+  check('J · se envía y deja de verse', await aviso('Jornada enviada a la Papelera') && !(await hayFila('2031-04-04')));
+  await ir('#papelera', '04/04/2031');
+  await pulsarEnFila('04/04/2031', '.papelera-restaurar');
+  check('J · restaurar la jornada', await aviso('Jornada restaurada'));
+  await ir('#jornadas/historial', '2031-04-04');
+  await pulsarEnFila('2031-04-04', '.rodeo-jornada-papelera');
+  await ir('#papelera', '04/04/2031');
+  await pulsarEnFila('04/04/2031', '.papelera-eliminar');
+  check('J · eliminarla definitivamente', await aviso('Jornada eliminada definitivamente') && db("SELECT count(*) FROM jornadas WHERE notas='T81E jornada'") === '0');
 
   // ══ ADMINISTRADOR · móvil ═══════════════════════════════════════════════
   await cd('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
@@ -284,13 +317,9 @@ try {
   await signOut();
 
   // ══ Resumen ══════════════════════════════════════════════════════════════
-  // El Lab no tiene la función de Jornadas (BIT-49 vive en Producción): su 404 es una limitación conocida del Lab y se informa aparte.
-  const jornadasLab = denials.filter((d) => d === '404 listar_jornadas_papelera').length;
-  const resto = denials.filter((d) => d !== '404 listar_jornadas_papelera');
-  const por = (prefijo) => resto.filter((d) => d.startsWith(prefijo)).length;
-  check('rechazos del servidor esperados: 2 por dependencia/estado (400) y 6 por rol (403), ninguno más',
-    por('400') === 2 && por('403') === 6 && resto.length === 8, JSON.stringify(resto));
-  check('Jornadas: la sección degrada sin romper la Papelera (Lab sin BIT-49: ' + jornadasLab + ' consultas 404)', jornadasLab > 0 && results.find((r) => r.name.startsWith('N · la Papelera la lista'))?.ok === true);
+  const por = (prefijo) => denials.filter((d) => d.startsWith(prefijo)).length;
+  check('rechazos del servidor esperados: 3 por dependencia/estado (400) y 6 por rol (403), ninguno más',
+    por('400') === 3 && por('403') === 6 && denials.length === 9, JSON.stringify(denials));
   check('todo quedó en local y sin errores de red ni de JavaScript', remotes.length === 0 && failures.length === 0,
     `remotas=${remotes.length}; errores=${failures.slice(0, 5).join(' | ')}`);
 } catch (error) {

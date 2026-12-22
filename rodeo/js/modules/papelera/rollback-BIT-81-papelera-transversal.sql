@@ -5,7 +5,10 @@
 -- Observaciones (borrar las columnas los haría reaparecer como activos, o perder su marca). Restauralos o
 -- eliminalos definitivamente desde la aplicación antes de revertir.
 -- Las eliminaciones definitivas ya realizadas NO son reversibles por esta reversión (solo un respaldo las recupera).
--- Restablece restore_novedad / hard_delete_novedad a la definición de BIT-48 (migration-BIT-48-papelera-novedades.sql).
+-- BASELINE EXACTA (BIT-81 — 03): restaura, desde public.bit81_baseline (guardada por la migración dentro de su transacción),
+-- las policies DELETE que se quitaron, los privilegios DELETE/TRUNCATE que se revocaron y la definición y los permisos de
+-- restore_novedad / hard_delete_novedad tal como estaban antes. Si public.bit81_baseline no existe, el rollback se niega a
+-- continuar (no reconstruye nada "de memoria"); la segunda vía es el export de definiciones del procedimiento de respaldo.
 -- Si solo falla el comportamiento de la aplicación, la primera contingencia es volver al despliegue anterior del
 -- frontend: la base migrada es compatible con él.
 
@@ -14,6 +17,12 @@ BEGIN;
 DO $pre$
 DECLARE v_t text; v_n bigint;
 BEGIN
+  IF to_regclass('public.bit81_baseline') IS NULL THEN
+    RAISE EXCEPTION 'BIT-81 rollback: falta public.bit81_baseline. No se puede restaurar la baseline exacta. Detenerse y reportar.';
+  END IF;
+  IF (SELECT count(*) FROM public.bit81_baseline WHERE tipo = 'funcion') <> 2 THEN
+    RAISE EXCEPTION 'BIT-81 rollback: la baseline de funciones está incompleta. Detenerse y reportar.';
+  END IF;
   FOREACH v_t IN ARRAY ARRAY['animales','lotes','visitas','observaciones_campo'] LOOP
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=v_t AND column_name='deleted_at') THEN
       EXECUTE format('SELECT count(*) FROM public.%I WHERE deleted_at IS NOT NULL', v_t) INTO v_n;
@@ -39,6 +48,7 @@ DROP TRIGGER IF EXISTS bit81_proteger_papelera   ON public.visitas;
 DROP TRIGGER IF EXISTS bit81_proteger_papelera   ON public.observaciones_campo;
 DROP TRIGGER IF EXISTS bit81_proteger_papelera   ON public.novedades_establecimiento;
 
+DROP POLICY IF EXISTS bit81_fotos_delete_restrictiva ON storage.objects;
 DROP POLICY IF EXISTS bit81_excluir_eliminados ON public.animales;
 DROP POLICY IF EXISTS bit81_excluir_eliminados ON public.lotes;
 DROP POLICY IF EXISTS bit81_excluir_eliminados ON public.visitas;
@@ -66,6 +76,7 @@ ALTER TABLE public.lotes               DROP COLUMN IF EXISTS deleted_by, DROP CO
 ALTER TABLE public.visitas             DROP COLUMN IF EXISTS deleted_by, DROP COLUMN IF EXISTS deleted_at;
 ALTER TABLE public.observaciones_campo DROP COLUMN IF EXISTS deleted_by, DROP COLUMN IF EXISTS deleted_at;
 
+DROP FUNCTION IF EXISTS public.bit81_foto_referenciada(text);
 DROP FUNCTION IF EXISTS public.bit81_bloqueos_visita(uuid, boolean);
 DROP FUNCTION IF EXISTS public.bit81_bloqueos_lote(uuid, boolean);
 DROP FUNCTION IF EXISTS public.bit81_bloqueos_animal(uuid, boolean);
@@ -75,48 +86,18 @@ DROP FUNCTION IF EXISTS public.bit81_bloquear_vinculo_eliminado();
 DROP FUNCTION IF EXISTS public.bit81_novedad_estado_guard();
 DROP FUNCTION IF EXISTS public.bit81_proteger_papelera();
 
--- restore_novedad / hard_delete_novedad vuelven a la definición de BIT-48 (antes de depender de bit81_exigir_rol).
-CREATE OR REPLACE FUNCTION public.restore_novedad(p_novedad_id uuid)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $function$
-DECLARE v_rows integer;
+-- Baseline exacta: policies DELETE, privilegios y funciones de Novedades, en el orden en que se guardaron.
+-- (Las funciones de Novedades vuelven a su definición previa antes de eliminar bit81_exigir_rol, que la versión de BIT-81 usaba.)
+DO $restaurar$
+DECLARE r record;
 BEGIN
-  IF NOT is_admin() THEN
-    RAISE EXCEPTION 'Solo ADMINISTRADOR puede restaurar novedades.' USING ERRCODE = '42501';
-  END IF;
-  UPDATE novedades_establecimiento
-     SET deleted_at = NULL, deleted_by = NULL, updated_at = now(), updated_by = auth.uid()
-   WHERE id = p_novedad_id AND deleted_at IS NOT NULL AND tiene_acceso_establecimiento(establecimiento_id);
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
-  IF v_rows = 0 THEN
-    RAISE EXCEPTION 'Novedad no encontrada, no está en la Papelera, o sin acceso.' USING ERRCODE = '22023';
-  END IF;
-END;
-$function$;
-
-CREATE OR REPLACE FUNCTION public.hard_delete_novedad(p_novedad_id uuid, p_confirmar_adjuntos boolean DEFAULT false)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $function$
-DECLARE v_establecimiento uuid; v_deleted_at timestamptz; v_adjuntos integer;
-BEGIN
-  IF NOT is_admin() THEN
-    RAISE EXCEPTION 'Solo ADMINISTRADOR puede eliminar definitivamente novedades.' USING ERRCODE = '42501';
-  END IF;
-  SELECT n.establecimiento_id, n.deleted_at INTO v_establecimiento, v_deleted_at
-    FROM novedades_establecimiento n WHERE n.id = p_novedad_id FOR UPDATE;
-  IF NOT FOUND OR NOT tiene_acceso_establecimiento(v_establecimiento) THEN
-    RAISE EXCEPTION 'Novedad no encontrada o sin acceso.' USING ERRCODE = '42501';
-  END IF;
-  IF v_deleted_at IS NULL THEN
-    RAISE EXCEPTION 'Solo se puede eliminar definitivamente una novedad que ya está en la Papelera.' USING ERRCODE = '22023';
-  END IF;
-  SELECT count(*) INTO v_adjuntos FROM novedades_adjuntos a WHERE a.novedad_id = p_novedad_id;
-  IF v_adjuntos > 0 AND NOT COALESCE(p_confirmar_adjuntos, false) THEN
-    RAISE EXCEPTION 'La novedad tiene % adjunto(s) que se eliminarían en cascada. Confirmá explícitamente para continuar.', v_adjuntos
-      USING ERRCODE = '22023';
-  END IF;
-  DELETE FROM novedades_establecimiento WHERE id = p_novedad_id AND deleted_at IS NOT NULL;
-END;
-$function$;
+  FOR r IN SELECT b.sentencia FROM public.bit81_baseline b ORDER BY b.orden LOOP
+    EXECUTE r.sentencia;
+  END LOOP;
+END
+$restaurar$;
 
 DROP FUNCTION IF EXISTS public.bit81_exigir_rol(text[]);
+DROP TABLE public.bit81_baseline;
 
 COMMIT;

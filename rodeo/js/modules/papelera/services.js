@@ -73,19 +73,23 @@ export async function restaurarPaciente(id) {
   if (error) throw error;
 }
 // confirmarMembresias = true solo cuando la UI ya mostró cuántas asignaciones a lotes se eliminan con el
-// Paciente. Devuelve el resultado del retiro de la foto: 'sin-foto' | 'retirada' | 'pendiente'.
+// Paciente. El servidor devuelve {foto_path, foto_compartida}. Resultado del retiro de la foto:
+// 'sin-foto' | 'compartida' (otro paciente usa el archivo: no se toca) | 'retirada' | 'pendiente' (no se pudo retirar).
 export async function eliminarPacienteDefinitivamente(id, confirmarMembresias = false) {
-  const { data: fotoPath, error } = await supabase.rpc('hard_delete_animal', {
+  const { data, error } = await supabase.rpc('hard_delete_animal', {
     p_animal_id: id,
     p_confirmar_membresias: confirmarMembresias,
   });
   if (error) throw error;
+  if (data?.foto_compartida) return 'compartida';
+  const fotoPath = data?.foto_path ?? null;
   if (!fotoPath) return 'sin-foto';
-  // El servidor no puede borrar el archivo de Storage: se intenta acá. Si falla, queda un archivo huérfano
-  // (sin referencia) que se informa; el registro ya fue eliminado.
+  // El servidor no puede borrar el archivo de Storage: se intenta acá. El registro ya fue eliminado. Storage puede
+  // negar el retiro sin error (policy: solo el dueño del archivo y sin referencias), por eso también se verifica que
+  // realmente haya retirado algo; si no, queda un archivo sin referencia y se informa de forma explícita.
   try {
-    const { error: errFoto } = await supabase.storage.from(BUCKET_FOTOS).remove([fotoPath]);
-    return errFoto ? 'pendiente' : 'retirada';
+    const { data: retirados, error: errFoto } = await supabase.storage.from(BUCKET_FOTOS).remove([fotoPath]);
+    return errFoto || !Array.isArray(retirados) || retirados.length === 0 ? 'pendiente' : 'retirada';
   } catch {
     return 'pendiente';
   }

@@ -2,13 +2,15 @@
 -- SOLO LECTURA: no crea, modifica ni elimina nada. Se ejecuta en el editor SQL de Supabase ANTES de la migración.
 -- Resultado: una fila por verificación con estado OK / STOP / AVISO. Cualquier STOP detiene la liberación:
 -- no ejecutar la migración y reportar a Dirección. AVISO no detiene, pero se registra en el informe.
--- ESTADO: preparado en LOCAL. No ejecutado en Producción (requiere autorización de liberación).
+-- ESTADO: revisión BIT-81 — 03 (incluye los historiales del Paciente, el cierre del DELETE directo y Storage). Preparado en LOCAL.
+-- El preflight de la revisión 02 dio 2 STOP (animales_tutores_historial y animales_ubicaciones_historial): ya están contemplados.
+-- No ejecutado en Producción con esta revisión (requiere autorización de liberación).
 
 WITH
 tablas AS (
   SELECT t AS nombre FROM unnest(ARRAY['animales','lotes','visitas','observaciones_campo','novedades_establecimiento',
     'novedades_animales','lotes_animales','atenciones_clinicas','paciente_estado','paciente_estado_historial',
-    'perfiles','personas']) AS t
+    'perfiles','personas','jornadas']) AS t
 ),
 c1 AS (
   SELECT 'Tabla ' || nombre AS verificacion,
@@ -77,6 +79,7 @@ c7 AS (
      'animales<-atenciones_clinicas.animal_id','animales<-lotes_animales.animal_id','animales<-novedades_animales.animal_id',
      'animales<-novedades_establecimiento.animal_id','animales<-observaciones_campo.animal_id',
      'animales<-paciente_estado.animal_id','animales<-paciente_estado_historial.animal_id',
+     'animales<-animales_tutores_historial.animal_id','animales<-animales_ubicaciones_historial.animal_id',
      'lotes<-atenciones_clinicas.lote_id','lotes<-lotes_animales.lote_id','lotes<-novedades_establecimiento.lote_id',
      'lotes<-observaciones_campo.lote_id','lotes<-visitas.lote_id',
      'visitas<-atenciones_clinicas.visita_id','visitas<-novedades_establecimiento.visita_id',
@@ -96,17 +99,61 @@ c9 AS (
   SELECT 'Sin policy previa ' || policyname || ' en ' || tablename AS verificacion, 'STOP' AS estado, 'Ya existe' AS detalle
     FROM pg_policies WHERE schemaname='public' AND policyname = 'bit81_excluir_eliminados'
 ),
+c9b AS (
+  -- Historiales del Paciente (BIT-81 — 03): si existen deben exponer animal_id; se informa cuántas filas tienen (bloquean al paciente).
+  SELECT 'Historial ' || t AS verificacion,
+         CASE WHEN to_regclass('public.' || t) IS NULL THEN 'INFO'
+              WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=t AND column_name='animal_id') THEN 'OK'
+              ELSE 'STOP' END AS estado,
+         CASE WHEN to_regclass('public.' || t) IS NULL THEN 'No existe en esta base (la regla de bloqueo lo tolera)'
+              WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=t AND column_name='animal_id') THEN 'Existe con animal_id'
+              ELSE 'Existe pero sin animal_id: la regla de bloqueo no puede aplicarse' END AS detalle
+    FROM unnest(ARRAY['animales_tutores_historial','animales_ubicaciones_historial']) AS t
+),
+c9c AS (
+  SELECT 'Sin baseline previa' AS verificacion, 'STOP' AS estado, 'Ya existe public.bit81_baseline: ¿migración aplicada, total o parcialmente?' AS detalle
+   WHERE to_regclass('public.bit81_baseline') IS NOT NULL
+  UNION ALL
+  SELECT 'Storage: storage.objects', CASE WHEN to_regclass('storage.objects') IS NULL THEN 'STOP' ELSE 'OK' END, 'Necesario para la policy de protección de fotos'
+  UNION ALL
+  SELECT 'Sin policy previa bit81_fotos_delete_restrictiva', 'STOP', 'Ya existe en storage.objects'
+   WHERE EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname='bit81_fotos_delete_restrictiva')
+  UNION ALL
+  SELECT 'Sin policy FOR ALL en ' || tablename || '.' || policyname, 'STOP',
+         'El cierre del DELETE exige revisar una policy FOR ALL antes de migrar'
+    FROM pg_policies WHERE schemaname='public' AND cmd='ALL'
+     AND tablename IN ('animales','lotes','visitas','observaciones_campo','novedades_establecimiento')
+),
+c9d AS (
+  -- Auditoría de vías de eliminación directa (INFO): qué roles de aplicación pueden borrar filas hoy, por tabla.
+  -- Las 5 tablas de la Papelera se CIERRAN con la migración; lotes_animales conserva su DELETE (desvinculación legítima, no baja de registro);
+  -- el resto se informa para decisión de Dirección (no se modifica en BIT-81).
+  SELECT 'Vía DELETE directa hoy: ' || c.relname AS verificacion,
+         'INFO' AS estado,
+         'privilegio authenticated=' || has_table_privilege('authenticated', c.oid, 'DELETE')::text
+           || ', anon=' || has_table_privilege('anon', c.oid, 'DELETE')::text
+           || '; policies DELETE/ALL: ' || coalesce((SELECT string_agg(p.policyname || '(' || p.cmd || ')', ', ') FROM pg_policies p
+                                                      WHERE p.schemaname='public' AND p.tablename=c.relname AND p.cmd IN ('DELETE','ALL')), 'ninguna')
+           || CASE WHEN c.relname IN ('animales','lotes','visitas','observaciones_campo','novedades_establecimiento') THEN ' → la migración la cierra'
+                   WHEN c.relname = 'lotes_animales' THEN ' → se conserva: desvinculación legítima Paciente↔Lote'
+                   WHEN c.relname = 'atenciones_clinicas' THEN ' → historia clínica: rige la anulación (BIT-35); no se modifica aquí'
+                   ELSE ' → fuera del alcance de BIT-81 (informado)' END AS detalle
+    FROM pg_class c
+   WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+     AND (has_table_privilege('authenticated', c.oid, 'DELETE') OR has_table_privilege('anon', c.oid, 'DELETE')
+          OR EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname='public' AND p.tablename=c.relname AND p.cmd IN ('DELETE','ALL')))
+),
 c10 AS (
   -- Volumen afectado (informativo, para dimensionar el resguardo)
   SELECT 'Volumen ' || t AS verificacion, 'INFO' AS estado,
          (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM public.%I', t), false, true, '')))[1]::text || ' filas' AS detalle
-    FROM unnest(ARRAY['animales','lotes','visitas','observaciones_campo','novedades_establecimiento','lotes_animales']) AS t
+    FROM unnest(ARRAY['animales','lotes','visitas','observaciones_campo','novedades_establecimiento','lotes_animales','animales_tutores_historial','animales_ubicaciones_historial']) AS t
    WHERE to_regclass('public.' || t) IS NOT NULL
 )
 SELECT * FROM (
 SELECT * FROM c1 UNION ALL SELECT * FROM c2 UNION ALL SELECT * FROM c3 UNION ALL SELECT * FROM c4
 UNION ALL SELECT * FROM c5 UNION ALL SELECT * FROM c6 UNION ALL SELECT * FROM c7 UNION ALL SELECT * FROM c8
-UNION ALL SELECT * FROM c9 UNION ALL SELECT * FROM c10
+UNION ALL SELECT * FROM c9 UNION ALL SELECT * FROM c9b UNION ALL SELECT * FROM c9c UNION ALL SELECT * FROM c9d UNION ALL SELECT * FROM c10
 ) resultado
 ORDER BY CASE estado WHEN 'STOP' THEN 0 WHEN 'AVISO' THEN 1 WHEN 'INFO' THEN 2 ELSE 3 END, verificacion;
 
